@@ -134,7 +134,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
   fun unlocked(result: Vault.Result) {
     when (result) {
-      is Vault.Result.Cancelled, is Vault.Result.Unsupported -> lockError = null
+      is Vault.Result.Cancelled, is Vault.Result.Unsupported, is Vault.Result.Quiet -> lockError = null
       is Vault.Result.Failed -> lockError = result.message
       is Vault.Result.SignInAgain -> { gate = Gate.SignIn; lockError = "צריך להתחבר פעם אחת מחדש, כי טביעות האצבע בטלפון השתנו." }
       is Vault.Result.Token -> {

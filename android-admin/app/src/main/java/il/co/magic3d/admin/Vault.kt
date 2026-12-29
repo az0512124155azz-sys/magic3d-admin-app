@@ -60,7 +60,7 @@ class Vault(private val context: Context) {
     prefs.edit().putString("token", Base64.encodeToString(cipher.doFinal(token.toByteArray()), Base64.NO_WRAP)).commit()
   }
 
-  sealed interface Result { class Token(val value: String) : Result; data object Cancelled : Result; data object SignInAgain : Result; data object Unsupported : Result; class Failed(val message: String) : Result }
+  sealed interface Result { class Token(val value: String) : Result; data object Cancelled : Result; class Quiet(val code: Int) : Result; data object SignInAgain : Result; data object Unsupported : Result; class Failed(val message: String) : Result }
 
   /** Ready to open the token once a finger approves it. Null when the key is gone, and the password is needed again. */
   private fun cipher(): Cipher? = try { Cipher.getInstance(MODE).apply { init(Cipher.DECRYPT_MODE, store.getKey(ALIAS, null) as PrivateKey, oaep) } } catch (e: Exception) { clear(); null }
@@ -85,7 +85,7 @@ class Vault(private val context: Context) {
             if (done.isActive) done.resume(when (code) {
               FingerprintManager.FINGERPRINT_ERROR_LOCKOUT, FingerprintManager.FINGERPRINT_ERROR_LOCKOUT_PERMANENT -> Result.Failed(text?.toString().orEmpty().ifBlank { "יותר מדי ניסיונות. נסו שוב בעוד חצי דקה." })
               FingerprintManager.FINGERPRINT_ERROR_HW_UNAVAILABLE, FingerprintManager.FINGERPRINT_ERROR_HW_NOT_PRESENT -> Result.Unsupported
-              else -> Result.Cancelled
+              else -> Result.Quiet(code)
             })
           }
         }, null)

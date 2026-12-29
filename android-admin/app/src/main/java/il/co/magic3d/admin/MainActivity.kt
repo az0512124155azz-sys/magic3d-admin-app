@@ -206,6 +206,8 @@ private fun Locked(store: Store, askFinger: () -> Unit) = Entry {
   val spot = remember { Spot(context) }
   var x by remember { mutableFloatStateOf(spot.x) }; var y by remember { mutableFloatStateOf(spot.y) }; var drawn by remember { mutableStateOf(spot.drawn) }
   var moving by remember { mutableStateOf(false) }; var saved by remember { mutableStateOf(spot.saved) }; var again by remember { mutableIntStateOf(0) }
+  /** Why this phone does not listen without a window of its own. Its window opens only when asked for. */
+  var trouble by remember { mutableStateOf("") }
   var missed by remember { mutableIntStateOf(0) }; val shake = remember { Animatable(0f) }; var wrong by remember { mutableStateOf(false) }
   LaunchedEffect(missed) { if (missed > 0) { wrong = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress); listOf(14f, -12f, 8f, -5f, 0f).forEach { shake.animateTo(it, tween(55)) }; delay(1600); wrong = false } }
   // Listens for a finger the whole time this screen is in front.
@@ -216,8 +218,8 @@ private fun Locked(store: Store, askFinger: () -> Unit) = Entry {
         if (store.busy) { delay(150); continue }
         val began = SystemClock.elapsedRealtime()
         when (val r = store.vault.listen { missed++ }) {
-          is Vault.Result.Cancelled -> { quick = if (SystemClock.elapsedRealtime() - began < 1500) quick + 1 else 0; if (quick >= 4) { askFinger(); break }; delay(400) }
-          is Vault.Result.Unsupported -> { askFinger(); break }
+          is Vault.Result.Quiet -> { quick = if (SystemClock.elapsedRealtime() - began < 1500) quick + 1 else 0; if (quick >= 4) { trouble = "קוד ${r.code}"; break }; delay(500) }
+          is Vault.Result.Unsupported -> { trouble = "קוד 0"; break }
           is Vault.Result.Failed -> { store.unlocked(r); delay(31_000); store.lockError = null }
           else -> { store.unlocked(r); delay(300) }
         }
@@ -242,8 +244,8 @@ private fun Locked(store: Store, askFinger: () -> Unit) = Entry {
     val beat by rememberInfiniteTransition(label = "beat").animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = LinearOutSlowInEasing)), label = "ring")
     val tone by androidx.compose.animation.animateColorAsState(if (wrong || store.lockError != null) MaterialTheme.colorScheme.error else Accent, label = "tone")
     val top = maxHeight * y - big / 2
-    if (!moving) Text(store.lockError ?: if (store.busy) "נכנס..." else if (wrong) "האצבע לא זוהתה. נסו שוב" else "נוגעים כאן ונכנסים", Modifier.align(AbsoluteAlignment.TopLeft).fillMaxWidth().absoluteOffset(y = top - 34.dp).padding(horizontal = 28.dp), color = if (store.lockError != null || wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
-    Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(maxWidth * x - big / 2 + shake.value.dp, top).size(big).then(if (moving) Modifier else Modifier.press(!store.busy, .97f) { again++ }), Alignment.Center) {
+    if (!moving) Text(store.lockError ?: if (store.busy) "נכנס..." else if (trouble.isNotEmpty()) "הטלפון לא נותן לסרוק כאן ($trouble). לחיצה על העיגול פותחת את החלון של הטלפון" else if (wrong) "האצבע לא זוהתה. נסו שוב" else "נוגעים כאן ונכנסים", Modifier.align(AbsoluteAlignment.TopLeft).fillMaxWidth().absoluteOffset(y = top - 46.dp).padding(horizontal = 28.dp), color = if (store.lockError != null || wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+    Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset(maxWidth * x - big / 2 + shake.value.dp, top).size(big).then(if (moving) Modifier else Modifier.press(!store.busy, .97f) { if (trouble.isNotEmpty()) askFinger() else again++ }), Alignment.Center) {
       androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val c = center; val r = 40.dp.toPx(); val line = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx())
         drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = .26f), Color.Transparent), c, size.minDimension / 2))

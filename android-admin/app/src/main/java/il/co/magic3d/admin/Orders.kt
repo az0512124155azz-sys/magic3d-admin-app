@@ -93,16 +93,17 @@ fun OrderScreen(store: Store, id: String) {
   var email by remember(o.s("customer_email")) { mutableStateOf(o.s("customer_email")) }
   val phone = o.s("customer_phone")
   val photo = o.photo(store)
-  var made by remember(o.s("ready_photo")) { mutableStateOf("") }
-  LaunchedEffect(o.s("ready_photo"), store.busy) { if (!store.busy && o.s("ready_photo").isNotBlank()) made = runCatching { store.api.readyUrl(o.s("ready_photo")) }.getOrDefault("") }
+  var sheet by remember { mutableStateOf<String?>(null) }
   when (ask) {
     "bin" -> Confirm("למחוק את ההזמנה? אפשר לשחזר אותה שבוע מההגדרות. ההיסטוריה והקבלה של הלקוח נשמרות.", "מחיקה", { ask = "" }) { store.toBin(o) }
     "deposit" -> DepositSheet(store, o) { ask = "" }
+    "undo" -> Confirm("ההזמנה לא נמסרה? היא תחזור למצב מוכנה.", "החזרה", { ask = "" }) { store.uncollect(o) }
     "detach" -> Confirm("להסיר את הקבלה מההזמנה? הלקוח לא יראה אותה יותר.", "הסרה", { ask = "" }) { store.detach(o) }
     "bare" -> Confirm("להמשיך בלי תמונה? המדבקה תודפס, ההזמנה תסומן כמוכנה והלקוח יקבל מייל.", "להמשיך בלי", { ask = "" }) { store.ready(o, note, null) }
   }
   val camera = rememberCamera(o.id, { ask = "bare" }) { store.ready(o, note, it) }
   val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { if (it != null) store.ready(o, note, it) }
+  LaunchedEffect(ask) { if (ask == "gallery") { ask = ""; gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
   var file by remember { mutableStateOf<android.net.Uri?>(null) }
   val pdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { if (it != null) { if (o.n("final_price") > 0 && o.left > 0) file = it else store.attach(o, it, false) } }
   file?.let { f -> androidx.compose.ui.window.Dialog({ file = null }) {
@@ -115,114 +116,114 @@ fun OrderScreen(store: Store, id: String) {
   store.stuck?.let { s -> Unprinted(s.why, { store.stuck = null }, { store.stuck = null; store.ready(s.o, s.note, s.photo) }) { store.stuck = null; store.ready(s.o, s.note, s.photo, false) } }
   store.unscanned?.let { u -> Confirm("לפתוח את רשימת הבדיקה בלי לסרוק מדבקה?", "פתיחה", { store.unscanned = null }) { store.open(u) } }
   TopAction(Icons.Rounded.DeleteOutline, "מחיקת ההזמנה", danger = true) { ask = "bin" }
+  sheet?.let { which -> OrderSheet(store, o, which, note, { note = it }, email, { email = it }, { sheet = null }, { sheet = null; ask = it }, { sheet = null; pdf.launch(arrayOf("application/pdf")) }) }
+  val waiting = o.done && o.s("picked_up_at").isBlank()
   Page {
-    val about = listOf("הזמנה ${ltr(o.number)}", TYPES[o.s("order_type")] ?: o.s("order_type"), ago(o.s("created_at"))).joinToString(" · ")
-    if (photo.isNotBlank()) item {
-      Hero(photo) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f)) { Text(o.s("customer_name"), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(about, style = MaterialTheme.typography.bodyMedium) }
-          if (o.n("final_price") > 0) Text(money(o.n("final_price")), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.headlineSmall)
-        }
-      }
-    } else item { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) { Initial(o.s("customer_name"), 84); Text(o.s("customer_name"), style = MaterialTheme.typography.headlineSmall); Quiet(about) } }
-    val receipt = o.paid && o.s("green_invoice_document_id").isNotBlank()
-    item {
-      Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        if (phone.isNotBlank()) { Reach("וואטסאפ", Icons.AutoMirrored.Rounded.Chat) { context.open("https://wa.me/${digits(phone)}") }; Reach("חיוג", Icons.Rounded.Call) { context.open("tel:+${digits(phone)}") } }
-        if (o.s("customer_email").isNotBlank()) Reach("מייל", Icons.Rounded.Email) { context.open("mailto:${o.s("customer_email")}") }
-        Reach("עריכה", Icons.Rounded.Edit, !store.busy) { store.go("edit:${o.id}") }
-        if (receipt) Reach("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { store.receipt(o) { context.open(it) } }
-      }
-    }
     item {
       Panel {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          if (photo.isNotBlank()) Photo(photo, 66, 18) else Initial(o.s("customer_name"), 60)
+          Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(o.s("customer_name"), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Quiet(listOf(ltr(o.number), TYPES[o.s("order_type")] ?: o.s("order_type"), ago(o.s("created_at"))).joinToString(" · "))
+          }
+        }
         Steps(o)
         if (o.canApprove) { val left = daysLeft(o); Line("נשאר להכנה", when { left < 0 -> "עבר הזמן"; left == 0 -> "היום"; left == 1 -> "יום עסקים אחד"; else -> "$left ימי עסקים" }, if (left <= 3) MaterialTheme.colorScheme.error else Color.Unspecified) }
+        if (waiting && o.s("pickup_at").isNotBlank()) Line("הלקוח בא", visit(o.s("pickup_at")), Accent)
+        if (o.s("picked_up_at").isNotBlank()) Line("נמסרה", time(o.s("picked_up_at")))
       }
     }
-    item {
-      Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        Text("מה הוזמן", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall)
-        val lines: List<@Composable () -> Unit> = o.rows("items").mapIndexed { i, item -> {
-          Cell({ store.go("item:${o.id}:$i") }) {
-            Photo(item.picture(store), 58)
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-              Text(item.itemName(), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              Text((listOf("כמות ${maxOf(1, item.i("quantity"))}") + item.colors(store) + listOf(item.s("size"), item.s("customText"))).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (item.n("lineTotal") > 0) Text(money(item.n("lineTotal")), style = MaterialTheme.typography.titleSmall)
-          }
-        } }
-        Group(lines + listOf<@Composable () -> Unit>({
-          Column(Modifier.padding(18.dp, 14.dp), Arrangement.spacedBy(8.dp)) {
-            if (o.i("participants") > 0) Line("משתתפים", o.i("participants").toString())
-            if (o.i("discount_percent") > 0) { Line("לפני הנחה", money(o.n("total_price"))); Line("הנחה", "${o.i("discount_percent")}%") }
-            Line("סה״כ", if (o.n("final_price") > 0) money(o.n("final_price")) else "עוד לא נקבע", Accent)
-            if (o.deposit > 0) { Line((if (o.left > 0) "שולמה מקדמה, " else "שולם מראש, ") + "${day(o.s("deposit_at"))?.let { ltr("${it.dayOfMonth}.${it.monthValue}") }.orEmpty()}", money(o.deposit), Good); if (o.n("final_price") > 0) Line("נשאר לתשלום", money(o.left), if (o.left > 0) Warn else Good) }
-            if (o.manual && o.s("picked_up_at").isBlank()) Second(if (o.deposit > 0) "שינוי המקדמה" else "סימון מקדמה", Modifier.fillMaxWidth(), Icons.Rounded.Payments, !store.busy) { ask = "deposit" }
-          }
-        }), 90)
-      }
-    }
-    if (o.s("notes").isNotBlank()) item { Panel { Heading("הערות הלקוח"); Text(o.s("notes")) } }
+    // The next step, and only it.
+    if (o.canApprove) item { Main(if (store.busy) "רגע..." else "סיימתי, לצלם ולהדפיס", !store.busy, Icons.Rounded.PhotoCamera, camera) }
+    if (waiting) item { Main("הלקוח כאן, סריקת המדבקה", !store.busy, Icons.Rounded.QrCodeScanner) { scan(context, store, o) } }
     if (o.verifying && !o.done) item {
       Panel {
         Text("נוצר קישור תשלום, אבל התשלום עוד לא אומת. אל תתחילו להכין.", color = Warn)
         Second("בדיקת התשלום עכשיו", Modifier.fillMaxWidth(), Icons.Rounded.Refresh, !store.busy) { store.syncPayment(o) }
       }
     }
+    item {
+      val lines: List<@Composable () -> Unit> = o.rows("items").mapIndexed { i, item -> {
+        Cell({ store.go("item:${o.id}:$i") }) {
+          Photo(item.picture(store), 50)
+          Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(item.itemName(), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text((listOf("כמות ${maxOf(1, item.i("quantity"))}") + item.colors(store) + listOf(item.s("size"), item.s("customText"))).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      } }
+      val notes: List<@Composable () -> Unit> = if (o.s("notes").isBlank()) emptyList() else listOf({ Text(o.s("notes"), Modifier.fillMaxWidth().padding(18.dp, 14.dp)) })
+      Group(lines + notes + listOf<@Composable () -> Unit>({
+        Column(Modifier.padding(18.dp, 14.dp), Arrangement.spacedBy(6.dp)) {
+          if (o.i("participants") > 0) Line("משתתפים", o.i("participants").toString())
+          if (o.i("discount_percent") > 0) Line("הנחה", "${o.i("discount_percent")}%")
+          Line("סה״כ", if (o.n("final_price") > 0) money(o.n("final_price")) else "עוד לא נקבע", Accent)
+          if (o.deposit > 0 && o.n("final_price") > 0) Line(if (o.left > 0) "נשאר לתשלום" else "שולם הכול", if (o.left > 0) money(o.left) else "", if (o.left > 0) Warn else Good)
+        }
+      }), 18)
+    }
     if (o.needsQuote) item { QuotePanel(store, o, email) { email = it } }
-    if (o.canApprove) item {
-      Panel {
-        Heading("ההזמנה מוכנה?")
-        Field("הודעה ללקוח (לא חובה)", note, lines = 2) { note = it }
-        Quiet(if (o.s("customer_email").isBlank()) "להזמנה אין כתובת מייל, ולכן הלקוח לא יקבל הודעה אוטומטית." else "מצלמים, המדבקה יוצאת, והלקוח מקבל מייל עם התמונה, הפרטים והקבלה.")
-        Main(if (store.busy) "רגע..." else "סיימתי, לצלם ולהדפיס", !store.busy, Icons.Rounded.PhotoCamera, camera)
-        Second("תמונה מהגלריה", Modifier.fillMaxWidth(), Icons.Rounded.PhotoLibrary, !store.busy) { gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val receipt = o.paid && o.s("green_invoice_document_id").isNotBlank()
+    item {
+      Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        if (phone.isNotBlank()) { Reach("וואטסאפ", Icons.AutoMirrored.Rounded.Chat) { context.open("https://wa.me/${digits(phone)}" + if (o.done) "?text=${enc(summary(o)).replace("+", "%20")}" else "") }; Reach("חיוג", Icons.Rounded.Call) { context.open("tel:+${digits(phone)}") } }
+        Reach("עריכה", Icons.Rounded.Edit, !store.busy) { store.go("edit:${o.id}") }
       }
     }
-    if (o.done) item {
-      Panel {
-        Heading(if (o.s("picked_up_at").isBlank()) "ההזמנה מוכנה לאיסוף" else "ההזמנה נמסרה")
-        if (made.isNotBlank()) coil.compose.AsyncImage(made, "התמונה של המוצר המוכן", Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
-        if (o.s("pickup_at").isNotBlank()) Line("הלקוח בא", visit(o.s("pickup_at")), Accent)
-        if (o.s("picked_up_at").isNotBlank()) Line("נמסרה", time(o.s("picked_up_at")))
-        Line("אושרה", time(o.s("confirmed_at")))
-        Line("מייל ללקוח", if (o.s("ready_email_at").isBlank()) "לא נשלח" else time(o.s("ready_email_at")), if (o.s("ready_email_at").isBlank()) Warn else Color.Unspecified)
-        if (o.s("admin_confirmation_note").isNotBlank()) Text(o.s("admin_confirmation_note"))
-        if (o.s("ready_email_at").isBlank()) Field("המייל של הלקוח", email) { email = it }
-        Second(if (o.s("ready_email_at").isBlank()) "שליחת המייל ללקוח" else "שליחה חוזרת של המייל", Modifier.fillMaxWidth(), Icons.Rounded.Email, !store.busy && "@" in email) { store.mailAgain(o, email) }
-        if (o.s("ready_photo").isBlank()) PhotoPick(o.id, null, !store.busy) { if (it != null) store.photoAfter(o, it) }
-        if (o.s("picked_up_at").isBlank()) Main("הלקוח כאן, סריקת המדבקה", !store.busy, Icons.Rounded.QrCodeScanner) { scan(context, store, o) } else Second("ביטול המסירה", Modifier.fillMaxWidth(), enabled = !store.busy) { store.uncollect(o) }
-        if (phone.isNotBlank()) Second("הודעה בוואטסאפ", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.Chat) { context.open("https://wa.me/${digits(phone)}?text=${enc(summary(o)).replace("+", "%20")}") }
-      }
+    // Everything else waits behind one line each.
+    item {
+      Group(listOfNotNull<@Composable () -> Unit>(
+        if (o.manual && o.s("picked_up_at").isBlank()) { { More("מקדמה", Icons.Rounded.Payments, Mint, if (o.deposit > 0) money(o.deposit) else "") { ask = "deposit" } } } else null,
+        if (o.manual) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, if (o.attached) "מצורפת" else "") { sheet = "receipt" } } } else if (receipt) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, "") { store.receipt(o) { context.open(it) } } } } else null,
+        if (o.canApprove || o.done) { { More("מדבקה לשקית", Icons.Rounded.Print, Sky, "") { sheet = "label" } } } else null,
+        if (o.canApprove) { { More("הודעה ללקוח", Icons.Rounded.Email, Sun, note.ifBlank { if (o.s("customer_email").isBlank()) "אין מייל" else "" }) { sheet = "message" } } } else null,
+        if (o.done) { { More("מייל ותמונה", Icons.Rounded.Email, Sun, if (o.s("ready_email_at").isBlank()) "לא נשלח" else "נשלח") { sheet = "mail" } } } else null,
+        { More("הערה פרטית", Icons.Rounded.Lock, Steel, store.notesOf[o.id].orEmpty()) { sheet = "note" } },
+        if (o.s("picked_up_at").isNotBlank()) { { More("ביטול המסירה", Icons.Rounded.Restore, Steel, "") { ask = "undo" } } } else null), 64)
     }
-    if (o.canApprove || o.done) item { LabelPanel(store, o) }
-    if (o.manual) item { Panel {
-      Heading("קבלה")
-      if (o.attached) {
-        Line("קבלה מצורפת", time(o.s("receipt_uploaded_at")), Good); Quiet("היא נשלחת עם המיילים ומופיעה בקישור האישי של הלקוח.")
-        Second("פתיחת הקבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { store.showReceipt(o) { context.open(it) } }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Second("החלפה", Modifier.weight(1f), Icons.Rounded.UploadFile, !store.busy) { pdf.launch(arrayOf("application/pdf")) }; Second("הסרה", Modifier.weight(1f), enabled = !store.busy, danger = true) { ask = "detach" } }
-      } else {
-        Second("צירוף קבלה כ־PDF", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy) { pdf.launch(arrayOf("application/pdf")) }
-        if (o.custom) Second("הכנת קבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { store.go("receipt:${o.id}") }
-      }
-    } }
-    item { PrivateNote(store, o) }
   }
 }
 
-/** The part the customer paid in advance. */
+/** One line that opens a sheet, with what is already there at its end. */
 @Composable
-private fun DepositSheet(store: Store, o: Row, onDismiss: () -> Unit) = Sheet("מקדמה", onDismiss) {
-  var text by remember { mutableStateOf(o.deposit.takeIf { it > 0 }?.let(::num).orEmpty()) }; val price = o.n("final_price")
-  val v = text.amount()?.let(::cents); val wrong = text.isNotBlank() && (v == null || v < 0 || price > 0 && v > price)
-  Group(listOf({ Input("כמה שולם ₪", text, true, hint = "0", error = wrong) { text = it.take(12) } }))
-  if (price > 0) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { listOf(25, 30, 50).forEach { k -> Second(ltr("$k%"), Modifier.weight(1f)) { text = num(cents(price * k / 100)) } } }
-  if (wrong) Text("המקדמה גבוהה ממחיר ההזמנה.", color = MaterialTheme.colorScheme.error) else if (price > 0) Line("יישאר לתשלום", money(cents(price - (v ?: 0.0))), Accent)
-  Main("שמירה", !store.busy && !wrong && (v ?: 0.0) > 0, Icons.Rounded.Check) { store.saveDeposit(o, v!!, onDismiss) }
-  if (o.deposit > 0) Second("הסרת המקדמה", Modifier.fillMaxWidth(), enabled = !store.busy, danger = true) { store.saveDeposit(o, 0.0, onDismiss) }
+private fun More(label: String, icon: ImageVector, color: Color, value: String, onClick: () -> Unit) = Cell(onClick) {
+  Bubble(icon, color); Text(label, Modifier.padding(start = 14.dp), maxLines = 1)
+  Text(value.lineSequence().first(), Modifier.weight(1f).padding(start = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun OrderSheet(store: Store, o: Row, which: String, note: String, onNote: (String) -> Unit, email: String, onEmail: (String) -> Unit, close: () -> Unit, ask: (String) -> Unit, pdf: () -> Unit) {
+  val context = LocalContext.current
+  Sheet(when (which) { "receipt" -> "קבלה"; "label" -> "מדבקה לשקית"; "message" -> "הודעה ללקוח"; "mail" -> "מייל ותמונה"; else -> "הערה פרטית" }, close) {
+    when (which) {
+      "receipt" -> if (o.attached) {
+        Line("קבלה מצורפת", time(o.s("receipt_uploaded_at")), Good); Quiet("היא נשלחת עם המיילים ומופיעה בקישור האישי של הלקוח.")
+        Main("פתיחת הקבלה", !store.busy, Icons.AutoMirrored.Rounded.ReceiptLong) { store.showReceipt(o) { context.open(it) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Second("החלפה", Modifier.weight(1f), Icons.Rounded.UploadFile, !store.busy, onClick = pdf); Second("הסרה", Modifier.weight(1f), enabled = !store.busy, danger = true) { ask("detach") } }
+      } else {
+        Second("צירוף קבלה כ־PDF", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy, onClick = pdf)
+        if (o.custom) Second("הכנת קבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { close(); store.go("receipt:${o.id}") }
+      }
+      "label" -> LabelPanel(store, o, close)
+      "message" -> {
+        Field("נכנסת למייל \"ההזמנה מוכנה\"", note, lines = 3) { onNote(it) }
+        if (o.s("customer_email").isBlank()) Quiet("להזמנה אין מייל, ולכן לא תישלח הודעה. מוסיפים מייל בעריכה.")
+        Second("לסיים עם תמונה מהגלריה", Modifier.fillMaxWidth(), Icons.Rounded.PhotoLibrary, !store.busy) { ask("gallery") }
+        Main("אישור", onClick = close)
+      }
+      "mail" -> {
+        Line("מייל ללקוח", if (o.s("ready_email_at").isBlank()) "לא נשלח" else time(o.s("ready_email_at")), if (o.s("ready_email_at").isBlank()) Warn else Color.Unspecified)
+        if (o.s("ready_email_at").isBlank()) Field("המייל של הלקוח", email) { onEmail(it) }
+        var made by remember(o.s("ready_photo")) { mutableStateOf("") }
+        LaunchedEffect(o.s("ready_photo")) { if (o.s("ready_photo").isNotBlank()) made = runCatching { store.api.readyUrl(o.s("ready_photo")) }.getOrDefault("") }
+        if (made.isNotBlank()) coil.compose.AsyncImage(made, "התמונה של המוצר המוכן", Modifier.fillMaxWidth().aspectRatio(1.25f).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
+        if (o.s("ready_photo").isBlank()) PhotoPick(o.id, null, !store.busy) { if (it != null) store.photoAfter(o, it) }
+        Main(if (o.s("ready_email_at").isBlank()) "שליחת המייל ללקוח" else "שליחה חוזרת של המייל", !store.busy && "@" in email, Icons.Rounded.Email) { close(); store.mailAgain(o, email) }
+      }
+      else -> PrivateNote(store, o, close)
+    }
+  }
 }
 
 /** The label did not come out, so nothing was marked or sent yet. */

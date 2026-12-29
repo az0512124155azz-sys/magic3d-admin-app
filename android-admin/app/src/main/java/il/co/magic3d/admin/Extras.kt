@@ -109,13 +109,12 @@ fun printWindow(context: Context, store: Store, o: Row) {
 }
 
 @Composable
-fun LabelPanel(store: Store, o: Row) {
+fun LabelPanel(store: Store, o: Row, close: () -> Unit) {
   val context = LocalContext.current; val image = remember(o, store.rollId) { Label.draw(context, o, store.printer.roll) }
-  Panel {
-    Heading("מדבקה לשקית")
+  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
     androidx.compose.foundation.Image(image.asImageBitmap(), "תצוגה של המדבקה", Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White).padding(6.dp), contentScale = ContentScale.Fit)
-    Second("הדפסת המדבקה", Modifier.fillMaxWidth(), Icons.Rounded.Print, !store.busy) { if (store.printer.direct) store.printLabel(o) else printWindow(context, store, o) }
-    if (store.printer.host.isBlank()) TextButton({ store.go("printer") }) { Text("חיבור מדפסת המדבקות") }
+    Main("הדפסת המדבקה", !store.busy, Icons.Rounded.Print) { close(); if (!store.printer.window) store.printLabel(o) else printWindow(context, store, o) }
+    if (store.printer.host.isBlank()) TextButton({ close(); store.go("printer") }) { Text("חיבור מדפסת המדבקות") }
   }
 }
 
@@ -305,13 +304,10 @@ fun NewOrderScreen(store: Store, edit: Row? = null) {
 
 /** Notes that only the owner sees. */
 @Composable
-fun PrivateNote(store: Store, o: Row) {
+fun PrivateNote(store: Store, o: Row, close: () -> Unit) {
   val saved = store.notesOf[o.id].orEmpty(); var text by remember(saved) { mutableStateOf(saved) }
-  Panel {
-    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Lock, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(8.dp)); Heading("הערה פרטית") }
-    Field("רק אתם רואים את זה", text, lines = 2) { text = it.take(5000) }
-    if (text != saved) Second("שמירת ההערה", Modifier.fillMaxWidth(), Icons.Rounded.Check, !store.busy) { store.saveNote(o, text) }
-  }
+  Field("רק אתם רואים את זה", text, lines = 4) { text = it.take(5000) }
+  Main("שמירת ההערה", !store.busy && text != saved, Icons.Rounded.Check) { close(); store.saveNote(o, text) }
 }
 
 /** One month as a table that Excel and Google Sheets open. */

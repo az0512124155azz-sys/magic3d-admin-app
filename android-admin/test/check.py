@@ -82,15 +82,18 @@ if os.path.exists("/tmp/label.bin"): open(f"{OUT}/label.bin", "wb").write(open("
 start(f"{OPEN} handover:00000004{ID}"); check("הרשימה נפתחת כשסורקים" in texts(), "the checklist stays closed without a scan"); shot("32c-closed")
 sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity -a android.intent.action.VIEW -d magic3d://order/00000004{ID} {BASE} --ez unlocked true"); check(wait("נבדקו 0", 15), "a scanned label opens the checklist"); shot("32d-list")
 for want in ("מחזיק מפתחות", "התשלום התקבל"): tap(want); time.sleep(1)
-shot("32e-checked"); check(press("הכול כאן, נמסר ללקוח", 4) and wait("ביטול המסירה", 12) or press("ביטול המסירה", 6), "after the checklist the order is handed over"); shot("32f-handed")
+shot("32e-checked"); check(press("הכול כאן, נמסר ללקוח", 4) and wait("ביטול המסירה", 12), "after the checklist the order is handed over"); shot("32f-handed")
 start(f"{OPEN} receipt:00000005{ID}"); wait("לתשלום", 8); shot("32g-receipt"); write("מחיר ליחידה ₪", "2.2"); write("כמות", "100"); shot("32h-receipt"); s = texts(); check("₪220" in s and "220.0" not in s, "100 times 2.2 is 220"); press("הנחה למוצר הזה", 2); down(4); shot("32i-receipt"); press("ביט", 3); down(2); shot("32j-receipt"); press("קבלת ניסיון", 3); wait("הפקה", 6); shot("32k-receipt"); press("הפקה", 1); check(wait("קבלת ניסיון", 8), "a test receipt is made"); shot("32l-receipt")
-start(f"{OPEN} order:00000005{ID}"); press("סימון מקדמה", 6); wait("כמה שולם", 8); write("כמה שולם ₪", "50"); shot("32s-deposit"); press("שמירה", 1); check(wait("שולמה מקדמה", 10), "a deposit is marked"); shot("32t-deposit")
-open("/tmp/r.pdf","wb").write(b"%PDF-1.4\n%%EOF\n"); adb("push", "/tmp/r.pdf", "/sdcard/Download/receipt.pdf"); sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/receipt.pdf"); start(f"{OPEN} order:00000004{ID}"); press("צירוף קבלה כ־PDF", 8); time.sleep(4); shot("32u-pick"); tap("Show roots"); time.sleep(2); tap("Downloads"); time.sleep(3); shot("32u-down"); tap("receipt.pdf"); time.sleep(3); shot("32v-all"); press("כן, הכול שולם", 1); check(wait("קבלה מצורפת", 10), "a PDF receipt is attached"); shot("32w-attached")
+start(f"{OPEN} order:00000005{ID}"); press("מקדמה", 6); wait("כמה שולם", 8); write("כמה שולם ₪", "50"); shot("32s-deposit"); press("שמירה", 1); check(wait("₪50", 10), "a deposit is marked"); shot("32t-deposit")
+open("/tmp/r.pdf","wb").write(b"%PDF-1.4\n%%EOF\n"); adb("push", "/tmp/r.pdf", "/sdcard/Download/receipt.pdf"); sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/receipt.pdf"); start(f"{OPEN} order:00000004{ID}"); press("קבלה", 8); press("צירוף קבלה כ־PDF", 1); time.sleep(4); shot("32u-pick"); tap("Show roots"); time.sleep(2); tap("Downloads"); time.sleep(3); shot("32u-down"); tap("receipt.pdf"); time.sleep(3); shot("32v-all"); press("כן, הכול שולם", 1); check(wait("מצורפת", 10), "a PDF receipt is attached"); shot("32w-attached")
 start(f"{OPEN} edit:00000005{ID}"); wait("שם הלקוח", 8); shot("32m-edit"); write("שם הלקוח", "Edited"); press("שמירת השינויים", 10); check(wait("השינויים נשמרו", 8) or "Edited" in texts(), "an order can be edited"); shot("32n-edited")
 start(f"{OPEN} edit:00000002{ID}"); wait("שם הלקוח", 8); down(); shot("32o-edit-paid"); check("אי אפשר לשנות כמות" in texts() or press("ההזמנה כבר שולמה, ולכן אי אפשר לשנות כמות או מחיר.", 4), "a paid order keeps its price")
 start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); check(wait("פרטי הלקוח", 8), "a customer can be edited"); shot("32p-customer")
 start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
 if QUICK:
+    start(f"{OPEN} order:00000004{ID}"); down(); down(); press("מדבקה לשקית", 4); shot("40d-label"); press("הדפסת המדבקה", 1); check(wait("המדבקה נשלחה", 12), "a bag label can be printed again")
+    for t in ("order:00000001", "order:00000002", "order:00000005"): start(f"{OPEN} {t}{ID}"); time.sleep(2); shot("q-" + t.split(":")[1]); down(); shot("q-" + t.split(":")[1] + "b")
+    sh("cmd uimode night yes"); start(f"{OPEN} order:00000002{ID}"); time.sleep(2); shot("q-dark")
     open(f"{OUT}/result.txt", "w").write("QUICK\n" + "\n".join(fails)); print("QUICK DONE"); sys.exit()
 start(f"{OPEN} item:00000001{ID}:0"); press("מודל תלת־ממד"); check(wait("אצבע אחת מסובבת", 15), "the 3D model opens"); shot("33-model"); sh("input swipe 300 1000 800 1200 300"); time.sleep(1); shot("34-model-turned")
 start(f"{OPEN} item:00000005{ID}:0"); down(); shot("35-custom"); down(); shot("36-prompt"); check(press("העתקת הפרומפט", 12) and wait("הועתק", 6), "the prompt is copied")
@@ -102,7 +105,7 @@ if len(f) >= 3:
     for n, v in ((0, "265"), (2, "buyer@example.org")): x, y = at(f[n]); sh(f"input tap {x} {y}"); time.sleep(1); sh(f"input text {v}"); sh("input keyevent 4"); time.sleep(1); f = [n for n in ui() if n.get("class") == "android.widget.EditText"] or f
 press("אישור הצעת מחיר"); wait("ביטול", 8); shot("38-quote-ask"); press("שליחה", 1); shot("39-quoted"); ok = wait("מחכים לתשובה", 10); check(ok, "a quote is sent to the customer")
 start(f"{OPEN} order:00000003{ID}"); tap("מחיקת ההזמנה"); wait("ביטול", 8); shot("40-delete"); press("מחיקה", 1); shot("40b-deleted"); time.sleep(3); check("רון לקוח" not in texts(), "an order can be deleted")
-start(f"{OPEN} order:00000004{ID}"); down(); shot("40c-done"); down(2); shot("40d-label"); check(press("הדפסת המדבקה", 8) and wait("המדבקה נשלחה", 12), "a bag label can be printed again"); shot("40e-print")
+start(f"{OPEN} order:00000004{ID}"); down(); shot("40c-done"); down(2); shot("40d-label"); check(press("מדבקה לשקית", 8) and press("הדפסת המדבקה", 1) and wait("המדבקה נשלחה", 12), "a bag label can be printed again"); shot("40e-print")
 start(f"{OPEN} neworder"); f = [n for n in ui() if n.get("class") == "android.widget.EditText"]
 if f:
     x, y = at(f[0]); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text Danny"); sh("input keyevent 4"); time.sleep(1)
