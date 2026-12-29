@@ -98,7 +98,7 @@ open("/tmp/r.pdf","wb").write(b"%PDF-1.4\n%%EOF\n"); adb("push", "/tmp/r.pdf", "
 start(f"{OPEN} edit:00000005{ID}"); wait("שם הלקוח", 8); shot("32m-edit"); write("שם הלקוח", "Edited"); press("שמירת השינויים", 10); check(wait("השינויים נשמרו", 8) or "Edited" in texts(), "an order can be edited"); shot("32n-edited")
 start(f"{OPEN} edit:00000002{ID}"); wait("שם הלקוח", 8); down(); shot("32o-edit-paid"); check("אי אפשר לשנות כמות" in texts() or press("ההזמנה כבר שולמה, ולכן אי אפשר לשנות כמות או מחיר.", 4), "a paid order keeps its price")
 start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); check(wait("פרטי הלקוח", 8), "a customer can be edited"); shot("32p-customer")
-start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
+start(f"{OPEN} products"); time.sleep(2); sh("input swipe 500 1500 500 1100 500"); time.sleep(1); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
 for w, by in (("12", "line"), ("24", "snmp"), ("9", "silent"), ("62", "snmp"), ("6", "snmp")):
     open("/tmp/tape", "w").write(f"{w} {by}"); start(f"{OPEN} order:00000002{ID}"); press("מדבקה לשקית", 8); time.sleep(2); shot(f"41-tape{w}"); press("הדפסת המדבקה", 1); check(wait("המדבקה נשלחה", 15), f"a label is printed on {w} mm")
 import glob
@@ -108,7 +108,7 @@ if QUICK:
     start(f"{OPEN} order:00000004{ID}"); press("קבלה", 5); clear("s-receipt"); start(f"{OPEN} order:00000001{ID}"); press("מייל ותמונה", 5); clear("s-mail")
     start(f"{OPEN} order:00000005{ID}"); press("מקדמה", 8); clear("s-deposit"); f = [n for n in ui() if n.get("class") == "android.widget.EditText"]
     if f: x, y = at(f[-1]); sh(f"input tap {x} {y}"); time.sleep(3); clear("s-deposit-keys")
-    start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); clear("s-stock"); start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); clear("s-customer")
+    start(f"{OPEN} products"); time.sleep(2); sh("input swipe 500 1500 500 1100 500"); time.sleep(1); tap("עדכון המלאי: ספינר"); clear("s-stock"); start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); clear("s-customer")
     start(f"{OPEN} finance"); tap("רשומה חדשה"); clear("s-finance"); start(f"{OPEN} colors"); press("כחול", 1); clear("s-color"); start(f"{OPEN} materials"); press("PLA", 1); clear("s-material")
     for t in ("more", "settings", "printer", "pickup", "neworder", "product:00000050-1111-4111-8111-111111111111", "receipt:00000005-1111-4111-8111-111111111111"):
         start(f"{OPEN} {t}"); [down() for _ in range(5)]; clear("p-" + t.split(":")[0]) if t not in ("more",) else shot("p-more")

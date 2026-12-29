@@ -373,9 +373,12 @@ val LocalBars = androidx.compose.runtime.compositionLocalOf { PaddingValues(0.dp
 @Composable
 fun Modifier.clearOfBars(): Modifier {
   val outer = LocalBars.current; val own = WindowInsets.systemBars.asPaddingValues(); val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-  val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+  val view = androidx.compose.ui.platform.LocalView.current; var typed by remember { mutableStateOf(0.dp) }; val density = androidx.compose.ui.platform.LocalDensity.current
+  // The keyboard is read straight from the window: Compose does not hear about it in every panel, and then it hid the field and the save button.
+  LaunchedEffect(view) { while (true) { typed = with(density) { (androidx.core.view.ViewCompat.getRootWindowInsets(view)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0).toDp() }; kotlinx.coroutines.delay(60) } }
+  val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
   androidx.compose.runtime.SideEffect { window?.let { @Suppress("DEPRECATION") it.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); androidx.core.view.WindowCompat.setDecorFitsSystemWindows(it, false) } }
-  return padding(top = maxOf(outer.calculateTopPadding(), own.calculateTopPadding()), bottom = maxOf(outer.calculateBottomPadding(), own.calculateBottomPadding(), keys))
+  return padding(top = maxOf(outer.calculateTopPadding(), own.calculateTopPadding()), bottom = maxOf(outer.calculateBottomPadding(), own.calculateBottomPadding(), keys, typed))
 }
 
 /** A panel that rises from the bottom, for adding or changing one thing. */

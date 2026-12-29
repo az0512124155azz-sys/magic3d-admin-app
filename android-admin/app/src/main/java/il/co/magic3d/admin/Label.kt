@@ -179,9 +179,10 @@ class Printer(private val c: Context) {
       s.connect(InetSocketAddress(host, 9100), 5000); val out = s.getOutputStream()
       if (!known) {
         out.write(ByteArray(200) + byteArrayOf(0x1B, 0x40, 0x1B, 0x69, 0x53)); out.flush(); s.soTimeout = 1500
+        // When the printer stays silent the tape may have been changed since, so the narrow strip is used: it fits any.
         val back = ByteArray(32); var n = 0
         try { while (n < 32) { val r = s.getInputStream().read(back, n, 32 - n); if (r < 0) break; n += r } } catch (_: java.net.SocketTimeoutException) { }
-        if (n == 32 && isStatus(back, 0)) { learn(back, true); known = true } else told = false
+        if (n == 32 && isStatus(back, 0)) { learn(back, true); known = true } else if (told) { told = false; if (tape > 0) tape = 6 }
       }
       out.write(if (tape > 0) Label.tape(Label.strip(c, o, tape), tape, known) else Label.raster(Label.draw(c, o, roll), roll))
       out.flush(); s.shutdownOutput(); s.soTimeout = 4000; runCatching { s.getInputStream().read() }
