@@ -226,6 +226,18 @@ private fun OrderSheet(store: Store, o: Row, which: String, note: String, onNote
   }
 }
 
+/** The part the customer paid in advance. */
+@Composable
+private fun DepositSheet(store: Store, o: Row, onDismiss: () -> Unit) = Sheet("מקדמה", onDismiss) {
+  var text by remember { mutableStateOf(o.deposit.takeIf { it > 0 }?.let(::num).orEmpty()) }; val price = o.n("final_price")
+  val v = text.amount()?.let(::cents); val wrong = text.isNotBlank() && (v == null || v < 0 || price > 0 && v > price)
+  Group(listOf({ Input("כמה שולם ₪", text, true, hint = "0", error = wrong) { text = it.take(12) } }))
+  if (price > 0) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { listOf(25, 30, 50).forEach { k -> Second(ltr("$k%"), Modifier.weight(1f)) { text = num(cents(price * k / 100)) } } }
+  if (wrong) Text("המקדמה גבוהה ממחיר ההזמנה.", color = MaterialTheme.colorScheme.error) else if (price > 0) Line("יישאר לתשלום", money(cents(price - (v ?: 0.0))), Accent)
+  Main("שמירה", !store.busy && !wrong && (v ?: 0.0) > 0, Icons.Rounded.Check) { store.saveDeposit(o, v!!, onDismiss) }
+  if (o.deposit > 0) Second("הסרת המקדמה", Modifier.fillMaxWidth(), enabled = !store.busy, danger = true) { store.saveDeposit(o, 0.0, onDismiss) }
+}
+
 /** The label did not come out, so nothing was marked or sent yet. */
 @Composable
 private fun Unprinted(why: String, onDismiss: () -> Unit, again: () -> Unit, without: () -> Unit) = androidx.compose.ui.window.Dialog(onDismiss) {
