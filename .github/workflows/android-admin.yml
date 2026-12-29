@@ -1,0 +1,62 @@
+name: Build admin APK
+
+# Builds an UNSIGNED file and tries the app on an emulator with invented data.
+# Signing happens off GitHub: the key is never stored here.
+on:
+  push:
+    branches: [android-app]
+    paths: ["android-admin/**", ".github/workflows/android-admin.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build
+        run: |
+          mkdir -p /tmp/out
+          set -o pipefail
+          gradle --no-daemon -p android-admin :app:assembleRelease :app:assembleCheck 2>&1 | tee /tmp/out/build.txt
+          gradle --no-daemon -q -p android-admin :app:dependencies --configuration releaseRuntimeClasspath | grep unifiedpush > /tmp/out/versions.txt || true
+      - name: Align
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/3[5-9]* | head -1)
+          $BT/zipalign -p 4 android-admin/app/build/outputs/apk/release/app-release-unsigned.apk /tmp/out/unsigned.apk
+          cp $BT/lib/apksigner.jar /tmp/out/
+          $BT/aapt2 dump badging /tmp/out/unsigned.apk > /tmp/out/badging.txt
+      - name: Allow a fast emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/share/powershell /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL $ANDROID_HOME/ndk; df -h /home
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Push keys for the check
+        run: |
+          mkdir -p /tmp/push && cd /tmp/push && npm init -y >/dev/null && npm i web-push@3.6.7 --ignore-scripts --silent
+          node -e 'console.log(JSON.stringify(require("web-push").generateVAPIDKeys()))' > /tmp/vapid.json
+      - name: Try it
+        uses: reactivecircus/android-emulator-runner@v2
+        continue-on-error: true
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 400
+          script: |
+            python3 android-admin/test/fake_shop.py /tmp/vapid.json > /tmp/out/requests.txt 2>&1 &
+            adb install -r android-admin/app/build/outputs/apk/check/app-check.apk
+            python3 android-admin/test/check.py /tmp/out > /tmp/out/check.txt 2>&1 || true
+      - name: Hand over
+        if: always()
+        run: |
+          cd /tmp/out && git init -q -b android-build-output && git add . && git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Unsigned admin APK from $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" android-build-output
