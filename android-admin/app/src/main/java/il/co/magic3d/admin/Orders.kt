@@ -98,18 +98,23 @@ fun OrderScreen(store: Store, id: String) {
     "bin" -> Confirm("למחוק את ההזמנה? אפשר לשחזר אותה שבוע מההגדרות. ההיסטוריה והקבלה של הלקוח נשמרות.", "מחיקה", { ask = "" }) { store.toBin(o) }
     "deposit" -> DepositSheet(store, o) { ask = "" }
     "undo" -> Confirm("ההזמנה לא נמסרה? היא תחזור למצב מוכנה.", "החזרה", { ask = "" }) { store.uncollect(o) }
-    "detach" -> Confirm("להסיר את הקבלה מההזמנה? הלקוח לא יראה אותה יותר.", "הסרה", { ask = "" }) { store.detach(o) }
     "bare" -> Confirm("להמשיך בלי תמונה? המדבקה תודפס, ההזמנה תסומן כמוכנה והלקוח יקבל מייל.", "להמשיך בלי", { ask = "" }) { store.ready(o, note, null) }
   }
   val camera = rememberCamera(o.id, { ask = "bare" }) { store.ready(o, note, it) }
   val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { if (it != null) store.ready(o, note, it) }
   LaunchedEffect(ask) { if (ask == "gallery") { ask = ""; gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
   var file by remember { mutableStateOf<android.net.Uri?>(null) }
-  val pdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { if (it != null) { if (o.n("final_price") > 0 && o.left > 0) file = it else store.attach(o, it, false) } }
+  val pdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { if (it != null) { if (o.n("final_price") > 0 && (o.left > 0 || o.receipts.any { p -> p.what == "deposit" })) file = it else store.attach(o, it, "") } }
   file?.let { f -> androidx.compose.ui.window.Dialog({ file = null }) {
     Column(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.surface).padding(22.dp), Arrangement.spacedBy(12.dp)) {
-      Text("הקבלה היא על כל הסכום?", style = MaterialTheme.typography.titleLarge); Quiet("ההזמנה: ${money(o.n("final_price"))}")
-      Main("כן, הכול שולם") { file = null; store.attach(o, f, true) }; Second("לא, רק על חלק", Modifier.fillMaxWidth()) { file = null; store.attach(o, f, false) }; Second("ביטול", Modifier.fillMaxWidth()) { file = null }
+      fun pick(what: String) { file = null; store.attach(o, f, what) }
+      Text("על מה הקבלה?", style = MaterialTheme.typography.titleLarge)
+      if (o.deposit > 0 || o.receipts.any { it.what == "deposit" }) {
+        val first = o.receipts.none { it.what == "deposit" }
+        if (first) Main("על המקדמה") { pick("deposit") } else Main("על היתרה, הכול שולם") { pick("rest") }
+        if (first) Second("על היתרה, הכול שולם", Modifier.fillMaxWidth()) { pick("rest") } else Second("קבלה נוספת על חלק", Modifier.fillMaxWidth()) { pick("") }
+      } else { Main("על כל הסכום, הכול שולם") { pick("all") }; Second("רק על חלק", Modifier.fillMaxWidth()) { pick("") } }
+      Second("ביטול", Modifier.fillMaxWidth()) { file = null }
     }
   } }
   LaunchedEffect(store.toPrint) { store.toPrint?.let { store.toPrint = null; printWindow(context, store, it) } }
@@ -175,7 +180,7 @@ fun OrderScreen(store: Store, id: String) {
     item {
       Group(listOfNotNull<@Composable () -> Unit>(
         if (o.manual && o.s("picked_up_at").isBlank()) { { More("מקדמה", Icons.Rounded.Payments, Mint, if (o.deposit > 0) money(o.deposit) else "") { ask = "deposit" } } } else null,
-        if (o.manual) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, if (o.attached) "מצורפת" else "") { sheet = "receipt" } } } else if (receipt) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, "") { store.receipt(o) { context.open(it) } } } } else null,
+        if (o.manual) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, when (o.receipts.size) { 0 -> ""; 1 -> "מצורפת"; else -> "${o.receipts.size} מצורפות" }) { sheet = "receipt" } } } else if (receipt) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, "") { store.receipt(o) { context.open(it) } } } } else null,
         if (o.canApprove || o.done) { { More("מדבקה לשקית", Icons.Rounded.Print, Sky, "") { sheet = "label" } } } else null,
         if (o.canApprove) { { More("הודעה ללקוח", Icons.Rounded.Email, Sun, note.ifBlank { if (o.s("customer_email").isBlank()) "אין מייל" else "" }) { sheet = "message" } } } else null,
         if (o.done) { { More("מייל ותמונה", Icons.Rounded.Email, Sun, if (o.s("ready_email_at").isBlank()) "לא נשלח" else "נשלח") { sheet = "mail" } } } else null,
@@ -194,16 +199,22 @@ private fun More(label: String, icon: ImageVector, color: Color, value: String, 
 
 @Composable
 private fun OrderSheet(store: Store, o: Row, which: String, note: String, onNote: (String) -> Unit, email: String, onEmail: (String) -> Unit, close: () -> Unit, ask: (String) -> Unit, pdf: () -> Unit) {
-  val context = LocalContext.current
+  val context = LocalContext.current; var gone by remember { mutableStateOf<Paper?>(null) }
   Sheet(when (which) { "receipt" -> "קבלה"; "label" -> "מדבקה לשקית"; "message" -> "הודעה ללקוח"; "mail" -> "מייל ותמונה"; else -> "הערה פרטית" }, close) {
     when (which) {
-      "receipt" -> if (o.attached) {
-        Line("קבלה מצורפת", time(o.s("receipt_uploaded_at")), Good); Quiet("היא נשלחת עם המיילים ומופיעה בקישור האישי של הלקוח.")
-        Main("פתיחת הקבלה", !store.busy, Icons.AutoMirrored.Rounded.ReceiptLong) { store.showReceipt(o) { context.open(it) } }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Second("החלפה", Modifier.weight(1f), Icons.Rounded.UploadFile, !store.busy, onClick = pdf); Second("הסרה", Modifier.weight(1f), enabled = !store.busy, danger = true) { ask("detach") } }
-      } else {
-        Second("צירוף קבלה כ־PDF", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy, onClick = pdf)
-        if (o.custom) Second("הכנת קבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { close(); store.go("receipt:${o.id}") }
+      "receipt" -> {
+        if (o.receipts.isNotEmpty()) {
+          Group(o.receipts.map { p -> {
+            Cell({ store.showReceipt(p) { context.open(it) } }, false) {
+              Column(Modifier.weight(1f)) { Text(p.title, fontWeight = FontWeight.Medium); Quiet(time(p.at)) }
+              IconButton({ gone = p }, enabled = !store.busy) { Icon(Icons.Rounded.DeleteOutline, "הסרת הקבלה", tint = MaterialTheme.colorScheme.error) }
+            }
+          } })
+          Quiet("נשלחות ללקוח עם המיילים. לחיצה פותחת את הקובץ.")
+        }
+        Second(if (o.receipts.isEmpty()) "צירוף קבלה כ־PDF" else "צירוף קבלה נוספת", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy, onClick = pdf)
+        if (o.custom && o.receipts.isEmpty()) Second("הכנת קבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { close(); store.go("receipt:${o.id}") }
+        gone?.let { p -> Confirm("להסיר את \"${p.title}\"? הלקוח לא יראה אותה יותר.", "הסרה", { gone = null }) { store.detach(o, p) } }
       }
       "label" -> LabelPanel(store, o, close)
       "message" -> {

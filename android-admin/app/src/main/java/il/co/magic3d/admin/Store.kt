@@ -32,8 +32,10 @@ val Row.custom get() = s("order_type") != "catalog"
 /** Money taken before the work began, and what is still to be collected. */
 val Row.deposit get() = if (manual) n("deposit_amount") else 0.0
 val Row.left get() = if (manual) cents(maxOf(0.0, n("final_price") - deposit)) else 0.0
-/** The owner attached his own receipt. */
-val Row.attached get() = manual && s("receipt_uploaded_at").isNotBlank()
+/** The receipts the owner attached himself: with a deposit there are two. */
+val Row.receipts: List<Paper> get() = if (!manual) emptyList() else (if (s("receipt_uploaded_at").isNotBlank()) listOf(Paper(0, s("receipt_uploaded_at"), "", "receipts/$id.pdf")) else emptyList()) +
+  rows("receipt_files").map { Paper(it.i("n"), it.s("at"), it.s("what"), "receipts/$id-${it.i("n")}.pdf") }
+class Paper(val n: Int, val at: String, val what: String, val path: String) { val title get() = when (what) { "deposit" -> "קבלה על המקדמה"; "rest" -> "קבלה על היתרה"; "all" -> "קבלה על כל הסכום"; else -> "קבלה" } }
 /** Nobody has paid and no price was agreed yet. */
 val Row.needsQuote get() = !done && manual && s("quote_status") != "accepted"
 val Row.contact get() = s("customer_phone").filter { it.isDigit() }.let { if (it.startsWith("972")) "0" + it.drop(3) else it }.ifBlank { s("customer_email").lowercase() }
@@ -293,17 +295,21 @@ class Store(app: Application) : AndroidViewModel(app) {
   fun saveDeposit(o: Row, amount: Double, then: () -> Unit) = act(if (amount > 0) "סומנה מקדמה של ${money(amount)}" else "המקדמה הוסרה", then, ::loadOrders) {
     api.update("orders", "id=eq.${o.id}&green_invoice_status=is.null", json("deposit_amount" to amount, "deposit_at" to if (amount > 0) o.s("deposit_at").ifBlank { java.time.Instant.now().toString() } else null))
   }
-  /** Attaches a PDF receipt. [all] says that it covers the whole price, so nothing is left to collect. */
-  fun attach(o: Row, file: android.net.Uri, all: Boolean) = act("הקבלה צורפה. היא תישלח ללקוח עם המיילים", reload = ::loadOrders) {
+  /** Attaches a PDF receipt. One for the balance or for everything means that nothing is left to collect. */
+  fun attach(o: Row, file: android.net.Uri, what: String) = act("הקבלה צורפה. היא תישלח ללקוח עם המיילים", reload = ::loadOrders) {
     val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { c.contentResolver.openInputStream(file)!!.use { it.readBytes() } }.getOrElse { throw ApiError(400, "הקובץ לא נפתח. בחרו אותו שוב.") } }
     if (bytes.size < 5 || String(bytes, 0, 5, Charsets.US_ASCII) != "%PDF-") throw ApiError(400, "זה לא קובץ PDF.")
     if (bytes.size > 8_000_000) throw ApiError(400, "הקובץ גדול מדי. אפשר עד 8 מגה.")
-    api.uploadReceipt(o.id, bytes); val now = java.time.Instant.now().toString(); val row = json("receipt_uploaded_at" to now)
-    if (all && o.n("final_price") > 0) { row.with("deposit_amount" to o.n("final_price"), "deposit_at" to o.s("deposit_at").ifBlank { now }); if (o.s("quote_status") != "accepted") row.with("quote_status" to "accepted", "quote_price" to o.n("final_price"), "quote_answered_at" to now) }
+    val had = o.rows("receipt_files"); val n = (1..9).firstOrNull { k -> had.none { it.i("n") == k } } ?: throw ApiError(400, "אפשר לצרף עד 9 קבלות.")
+    val now = java.time.Instant.now().toString(); api.uploadReceipt("receipts/${o.id}-$n.pdf", bytes)
+    val row = JSONObject().put("receipt_files", org.json.JSONArray(had.map { it.j } + json("n" to n, "at" to now, "what" to what)))
+    if (what in listOf("rest", "all") && o.n("final_price") > 0) { row.with("deposit_amount" to o.n("final_price"), "deposit_at" to o.s("deposit_at").ifBlank { now }); if (o.s("quote_status") != "accepted") row.with("quote_status" to "accepted", "quote_price" to o.n("final_price"), "quote_answered_at" to now) }
     api.update("orders", "id=eq.${o.id}&green_invoice_status=is.null", row)
   }
-  fun detach(o: Row) = act("הקבלה הוסרה מההזמנה", reload = ::loadOrders) { api.update("orders", "id=eq.${o.id}", json("receipt_uploaded_at" to null)) }
-  fun showReceipt(o: Row, open: (String) -> Unit) = act(null) { open(api.readyUrl("receipts/${o.id}.pdf")) }
+  fun detach(o: Row, p: Paper) = act("הקבלה הוסרה מההזמנה", reload = ::loadOrders) {
+    api.update("orders", "id=eq.${o.id}", if (p.n == 0) json("receipt_uploaded_at" to null) else JSONObject().put("receipt_files", org.json.JSONArray(o.rows("receipt_files").filter { it.i("n") != p.n }.map { it.j })))
+  }
+  fun showReceipt(p: Paper, open: (String) -> Unit) = act(null) { open(api.readyUrl(p.path)) }
   fun uncollect(o: Row) = act("ההזמנה חזרה למצב מוכנה", reload = ::loadOrders) { api.update("orders", "id=eq.${o.id}", json("picked_up_at" to null)) }
   /** Everything on the list was checked: the order is the customer's now, and a thank-you goes out. */
   fun handed(o: Row) = act(null, reload = ::loadOrders) {

@@ -138,7 +138,7 @@ class Api(private val base: String, private val key: String) {
   /** The photo of a finished order, in the private store. Returns its path there. */
   suspend fun uploadReady(orderId: String, bytes: ByteArray): String { val path = "ready/$orderId.jpg"; call("POST", "/storage/v1/object/order-files/$path", bytes.toRequestBody("image/jpeg".toMediaType())); return path }
   /** A receipt made elsewhere, kept next to the ones the shop makes. */
-  suspend fun uploadReceipt(orderId: String, bytes: ByteArray) { call("POST", "/storage/v1/object/order-files/receipts/$orderId.pdf", bytes.toRequestBody("application/pdf".toMediaType())) }
+  suspend fun uploadReceipt(path: String, bytes: ByteArray) { call("POST", "/storage/v1/object/order-files/$path", bytes.toRequestBody("application/pdf".toMediaType())) }
   suspend fun readyUrl(path: String): String = base + "/storage/v1" + JSONObject(call("POST", "/storage/v1/object/sign/order-files/$path", json("expiresIn" to 3600).body())).getString("signedURL")
   suspend fun uploadImage(bytes: ByteArray, type: String): String {
     val ext = when (type) { "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
