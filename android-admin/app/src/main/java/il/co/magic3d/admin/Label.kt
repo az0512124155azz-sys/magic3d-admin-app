@@ -200,7 +200,7 @@ class Printer(private val c: Context) {
     }
     if (b(10) == 0) return
     if (!dk) { if (b(10) in TAPES) { tape = b(10); told = true } else if (strict) throw ApiError(503, "הסרט שבמדפסת (${b(10)} מ״מ) לא מוכר לאפליקציה.") }
-    else ROLLS.find { it.mmWidth == b(10) && it.mmLength == b(17) }?.let { roll = it; tape = 0; told = true } ?: if (strict) throw ApiError(503, "הגליל שבמדפסת (${b(10)} מ״מ) לא מוכר לאפליקציה.")
+    else { val r = ROLLS.find { it.mmWidth == b(10) && it.mmLength == b(17) }; if (r != null) { roll = r; tape = 0; told = true } else if (strict) throw ApiError(503, "הגליל שבמדפסת (${b(10)} מ״מ) לא מוכר לאפליקציה.") }
   }
 
   /** The first label printer that answers on this network. */
