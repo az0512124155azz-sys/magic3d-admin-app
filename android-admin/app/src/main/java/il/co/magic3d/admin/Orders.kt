@@ -34,7 +34,7 @@ private fun state(o: Row): Pair<String, Color> = when {
   o.s("green_invoice_status") == "sandbox_paid" -> "תשלום בדיקה" to Warn
   o.paid -> "שולם" to Good
   o.verifying -> "בבדיקה" to Warn
-  o.deposit > 0 -> (if (o.left > 0) "שולמה מקדמה" else "שולם") to Good
+  o.deposit > 0 -> (if (o.left > 0 || o.n("final_price") <= 0) "שולמה מקדמה" else "שולם") to Good
   o.s("quote_status") == "accepted" -> "ההצעה אושרה" to Good
   o.s("quote_status") == "sent" -> "מחכה ללקוח" to Accent
   o.s("quote_status") == "declined" -> "ההצעה נדחתה" to MaterialTheme.colorScheme.error

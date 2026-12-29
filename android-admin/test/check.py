@@ -45,7 +45,7 @@ for i, (tab, expect) in enumerate([] if QUICK else PAGES):
     start(f"{BASE} --ez unlocked true --es tab {tab}"); check(any(wait(e, 8) for e in expect.split("|")), f"screen {tab.split('-')[0]}"); shot(f"{10+i}-{tab.split(':')[0]}{'-new' if tab == 'product:' else ''}")
 OPEN = f"{BASE} --ez unlocked true --es tab"; ID = "-1111-4111-8111-111111111111"
 def down(n=1):
-    for _ in range(n): sh("input swipe 500 1700 500 600 300"); time.sleep(1)
+    for _ in range(n): sh("input swipe 500 1700 500 600 300"); time.sleep(2.5)
 def press(text, tries=6):
     "Scrolls until the button is on the screen, above the bottom edge, and taps its last match."
     for _ in range(tries):
