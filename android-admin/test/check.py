@@ -50,7 +50,7 @@ sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
 QUICK = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "QUICK"))
 start(f"{BASE} --ez unlocked true"); wait("להכין עכשיו"); time.sleep(3); shot("06-today"); sh("input swipe 500 1700 500 700 400"); time.sleep(2); shot("07-today-scrolled")
 PAGES = [("orders", "דנה לקוחה"), ("order:00000001-1111-4111-8111-111111111111", "מה הוזמן"), ("reviews", "נועם"), ("products", "מעמד לטלפון"), ("product:00000050-1111-4111-8111-111111111111", "החלפת תמונה|הוספת תמונה"), ("product:", "הוספת תמונה"),
-    ("more", "כספים"), ("customers", "דנה לקוחה"), ("finance", "רווח נקי"), ("colors", "כחול"), ("materials", "PLA"), ("sale", "המבצע פעיל"), ("suggestion", "חיפוש הצעה"), ("calculator", "משקל"), ("settings", "סל ההזמנות"), ("promote", "לשעה"), ("pickup", "ימים סגורים|ראשון"), ("busy", "מצב עמוס פועל"), ("printer", "איזה גליל"), ("neworder", "שם הלקוח"), ("bin", "עומר מהסל"), ("customer:0501234567", "כל ההזמנות"), ("order:00000005-1111-4111-8111-111111111111", "צריך|מה הוזמן"), ("item:00000005-1111-4111-8111-111111111111:0", "מה הלקוח בחר"), ("item:00000001-1111-4111-8111-111111111111:0", "מודל תלת־ממד")]
+    ("more", "כספים"), ("customers", "דנה לקוחה"), ("finance", "רווח נקי"), ("colors", "כחול"), ("materials", "PLA"), ("sale", "המבצע פעיל"), ("suggestion", "חיפוש הצעה"), ("calculator", "משקל"), ("settings", "סל ההזמנות"), ("promote", "לשעה"), ("pickup", "ימים סגורים|ראשון"), ("busy", "מצב עמוס פועל"), ("printer", "מדבקת ניסיון"), ("neworder", "שם הלקוח"), ("bin", "עומר מהסל"), ("customer:0501234567", "כל ההזמנות"), ("order:00000005-1111-4111-8111-111111111111", "צריך|מה הוזמן"), ("item:00000005-1111-4111-8111-111111111111:0", "מה הלקוח בחר"), ("item:00000001-1111-4111-8111-111111111111:0", "מודל תלת־ממד")]
 for i, (tab, expect) in enumerate([] if QUICK else PAGES):
     start(f"{BASE} --ez unlocked true --es tab {tab}"); check(any(wait(e, 8) for e in expect.split("|")), f"screen {tab.split('-')[0]}"); shot(f"{10+i}-{tab.split(':')[0]}{'-new' if tab == 'product:' else ''}")
 OPEN = f"{BASE} --ez unlocked true --es tab"; ID = "-1111-4111-8111-111111111111"
@@ -78,7 +78,7 @@ def write(label, text):
     sh("input keyevent 123"); sh("input keyevent " + "67 " * 24); sh(f"input text {text}"); time.sleep(1)
     if "mInputShown=true" in sh("dumpsys input_method"): sh("input keyevent 4"); time.sleep(1)
     return True
-start(f"{OPEN} printer"); write("כתובת ידנית", "10.0.2.2"); shot("29b-printer")
+start(f"{OPEN} printer"); shot("29a-printer"); press("הקלדת כתובת המדפסת", 5); write("כתובת המדפסת", "10.0.2.2"); start(f"{OPEN} printer"); check(wait("סרט 6", 12), "the printer says which tape is inside"); shot("29b-printer")
 start(f"{OPEN} order:00000001{ID}"); shot("30-order-top"); down(); shot("30-order-lower"); press("סיימתי, לצלם ולהדפיס"); time.sleep(7); shot("31-camera")
 sh("input keyevent 27"); time.sleep(5); shot("31b-shot"); took = tap("Done"); time.sleep(3)
 for _ in range(4):
@@ -87,8 +87,7 @@ for _ in range(4):
 print("camera gave a picture:", took); shot("31c-after")
 if "להמשיך בלי" in texts(): press("להמשיך בלי", 1)
 time.sleep(4); shot("32-ready"); check(wait("הלקוח כאן, סריקת המדבקה", 10) or press("הלקוח כאן, סריקת המדבקה", 8), "one button prints, marks ready and emails the customer"); shot("32b-ready")
-check(os.path.exists("/tmp/label.bin") and os.path.getsize("/tmp/label.bin") > 20000, "the label went to the printer")
-if os.path.exists("/tmp/label.bin"): open(f"{OUT}/label.bin", "wb").write(open("/tmp/label.bin", "rb").read())
+check(os.path.exists("/tmp/label-6.bin") and os.path.getsize("/tmp/label-6.bin") > 2000, "the label went to the printer")
 start(f"{OPEN} handover:00000004{ID}"); check("הרשימה נפתחת כשסורקים" in texts(), "the checklist stays closed without a scan"); shot("32c-closed")
 sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity -a android.intent.action.VIEW -d magic3d://order/00000004{ID} {BASE} --ez unlocked true"); check(wait("נבדקו 0", 15), "a scanned label opens the checklist"); shot("32d-list")
 for want in ("מחזיק מפתחות", "התשלום התקבל"): tap(want); time.sleep(1)
@@ -100,6 +99,10 @@ start(f"{OPEN} edit:00000005{ID}"); wait("שם הלקוח", 8); shot("32m-edit")
 start(f"{OPEN} edit:00000002{ID}"); wait("שם הלקוח", 8); down(); shot("32o-edit-paid"); check("אי אפשר לשנות כמות" in texts() or press("ההזמנה כבר שולמה, ולכן אי אפשר לשנות כמות או מחיר.", 4), "a paid order keeps its price")
 start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); check(wait("פרטי הלקוח", 8), "a customer can be edited"); shot("32p-customer")
 start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
+for w, by in (("12", "line"), ("24", "snmp"), ("9", "silent"), ("62", "snmp"), ("6", "snmp")):
+    open("/tmp/tape", "w").write(f"{w} {by}"); start(f"{OPEN} order:00000002{ID}"); press("מדבקה לשקית", 8); time.sleep(2); shot(f"41-tape{w}"); press("הדפסת המדבקה", 1); check(wait("המדבקה נשלחה", 15), f"a label is printed on {w} mm")
+import glob
+for l in glob.glob("/tmp/label-*.bin"): open(f"{OUT}/{os.path.basename(l)}", "wb").write(open(l, "rb").read())
 if QUICK:
     for tag, row in (("message", "הודעה ללקוח"), ("label", "מדבקה לשקית"), ("note", "הערה פרטית")): start(f"{OPEN} order:00000002{ID}"); press(row, 5); clear("s-" + tag)
     start(f"{OPEN} order:00000004{ID}"); press("קבלה", 5); clear("s-receipt"); start(f"{OPEN} order:00000001{ID}"); press("מייל ותמונה", 5); clear("s-mail")

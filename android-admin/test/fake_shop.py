@@ -91,18 +91,32 @@ class H(BaseHTTPRequestHandler):
         self.out(None, 201)
     do_GET = do_POST = do_PATCH = do_DELETE = handle_all
     def log_message(self, *a): pass
+def tape():
+    "What is loaded in the pretend printer, and whether it answers over SNMP. The check changes this file as it goes."
+    try: w, by = open("/tmp/tape").read().split()
+    except OSError: w, by = "6", "snmp"
+    r = bytearray(32); r[0:3] = b"\x80\x20B"; r[10] = int(w); r[3], r[11] = (0x34, 0x0A) if w == "62" else (0x30, 1)
+    return w, by, bytes(r)
 def printer():
-    "A pretend label printer: says that a 62 mm roll is inside, and keeps what it was sent."
+    "A pretend label printer: says what is inside, and keeps what it was sent."
     import socket
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 9100)); s.listen()
     while True:
-        c, _ = s.accept(); got = b""; told = False
+        c, _ = s.accept(); got = b""; told = False; w, by, r = tape()
         while True:
             try: b = c.recv(65536)
             except OSError: break
             if not b: break
             got += b
-            if b"\x1biS" in got and not told: told = True; r = bytearray(32); r[0:4] = b"\x80\x20B0"; r[10] = 62; r[11] = 10; c.sendall(bytes(r))
-        c.close(); open("/tmp/label.bin", "wb").write(got); print("LABEL", len(got), flush=True)
-import threading; threading.Thread(target=printer, daemon=True).start()
+            if b"\x1biS" in got and not told and by == "line": told = True; c.sendall(r)
+        c.close(); open(f"/tmp/label-{w}.bin", "wb").write(got); print("LABEL", w, by, len(got), flush=True)
+def snmp():
+    import socket
+    oid = bytes.fromhex("060e2b06010401930303030901060100"); s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("0.0.0.0", 161))
+    while True:
+        q, who = s.recvfrom(600); w, by, r = tape(); print("SNMP", q.hex(), flush=True)
+        if by != "snmp" or oid not in q or b"public" not in q: continue
+        v = oid + b"\x04\x20" + r; v = bytes([0x30, len(v)]) + v; v = bytes([0x30, len(v)]) + v; p = bytes([2, 1, 1, 2, 1, 0, 2, 1, 0]) + v
+        m = b"\x02\x01\x00\x04\x06public" + bytes([0xA2, len(p)]) + p; s.sendto(bytes([0x30, len(m)]) + m, who)
+import threading; [threading.Thread(target=t, daemon=True).start() for t in (printer, snmp)]
 ThreadingHTTPServer(("0.0.0.0", 8099), H).serve_forever()

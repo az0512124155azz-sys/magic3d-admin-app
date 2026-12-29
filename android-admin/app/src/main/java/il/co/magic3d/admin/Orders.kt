@@ -117,7 +117,6 @@ fun OrderScreen(store: Store, id: String) {
       Second("ביטול", Modifier.fillMaxWidth()) { file = null }
     }
   } }
-  LaunchedEffect(store.toPrint) { store.toPrint?.let { store.toPrint = null; printWindow(context, store, it) } }
   store.stuck?.let { s -> Unprinted(s.why, { store.stuck = null }, { store.stuck = null; store.ready(s.o, s.note, s.photo) }) { store.stuck = null; store.ready(s.o, s.note, s.photo, false) } }
   store.unscanned?.let { u -> Confirm("לפתוח את רשימת הבדיקה בלי לסרוק מדבקה?", "פתיחה", { store.unscanned = null }) { store.open(u) } }
   TopAction(Icons.Rounded.DeleteOutline, "מחיקת ההזמנה", danger = true) { ask = "bin" }

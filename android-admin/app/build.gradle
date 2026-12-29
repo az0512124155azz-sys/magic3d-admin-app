@@ -10,8 +10,8 @@ android {
     applicationId "il.co.magic3d.admin"
     minSdk 26
     targetSdk 35
-    versionCode 9
-    versionName "5.4"
+    versionCode 10
+    versionName "5.5"
     // The public key of the shop. Access is decided by the admin sign-in and the database rules.
     buildConfigField "String", "API_URL", '"https://tetfxotlbnofebidxwil.supabase.co"'
     buildConfigField "String", "API_KEY", '"sb_publishable_TGR0uGt00bjse36lDXNpkQ_NQmCkeyX"'
@@ -43,7 +43,6 @@ dependencies {
   // Bag labels: making the code, reading it, and the phone's own print window.
   implementation "com.google.zxing:core:3.5.3"
   implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
-  implementation "androidx.print:print:1.0.0"
   // Phone alerts through the shop's own push keys, with no Firebase project.
   implementation "com.google.android.gms:play-services-cloud-messaging:17.2.0"
   implementation "org.unifiedpush.android:connector:3.0.10"

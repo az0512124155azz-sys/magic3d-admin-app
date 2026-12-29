@@ -52,6 +52,7 @@ jobs:
           profile: pixel_6
           emulator-boot-timeout: 400
           script: |
+            sudo sysctl -w net.ipv4.ip_unprivileged_port_start=100
             python3 android-admin/test/fake_shop.py /tmp/vapid.json > /tmp/out/requests.txt 2>&1 &
             adb install -r android-admin/app/build/outputs/apk/check/app-check.apk
             python3 android-admin/test/check.py /tmp/out > /tmp/out/check.txt 2>&1 || true

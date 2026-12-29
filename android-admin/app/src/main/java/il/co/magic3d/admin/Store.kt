@@ -79,7 +79,6 @@ class Store(app: Application) : AndroidViewModel(app) {
   class Stuck(val o: Row, val note: String, val photo: android.net.Uri?, val why: String)
   var stuck by mutableStateOf<Stuck?>(null)
   /** For the phone's own print window. */
-  var toPrint by mutableStateOf<Row?>(null)
   /** The scanner was closed over this order. */
   var unscanned by mutableStateOf<Row?>(null)
   /** The only order whose checklist may be opened: its label was just scanned. */
@@ -88,7 +87,7 @@ class Store(app: Application) : AndroidViewModel(app) {
   /** Whether receipts are real ones. Null until the server says. */
   var live by mutableStateOf<Boolean?>(null)
   val printer = Printer(app)
-  var rollId by mutableStateOf(printer.roll.id)
+  var rollId by mutableStateOf(printer.inside)
   val stack = mutableStateListOf("home")
   val screen get() = stack.last()
 
@@ -280,18 +279,17 @@ class Store(app: Application) : AndroidViewModel(app) {
   /** The one button at the end of a job: the photo, the label, and only then the order is marked and the customer hears. */
   fun ready(o: Row, note: String, photo: android.net.Uri?, label: Boolean = true) = act(null, reload = { loadOrders(); loadProducts() }) {
     if (photo != null) addPhoto(o, photo)
-    if (label && printer.auto && !printer.window) try { printer.print(o); rollId = printer.roll.id } catch (e: IOException) { stuck = Stuck(o, note, null, explain(e)); return@act }
+    if (label && printer.auto) try { printer.print(o); rollId = printer.inside } catch (e: IOException) { stuck = Stuck(o, note, null, explain(e)); return@act }
     api.rpc("admin_confirm_order", json("_order_id" to o.id, "_note" to note.trim().ifBlank { null }))
     party++
     message = "ההזמנה מוכנה. " + try { mailed(api.function("customer-orders", json("action" to "ready", "order_id" to o.id))) } catch (e: ApiError) { bad = true; "המייל לא נשלח: ${e.message}" } catch (e: IOException) { bad = true; "המייל לא נשלח, כי אין חיבור." }
-    if (label && printer.auto && printer.window) toPrint = o
   }
   private suspend fun addPhoto(o: Row, photo: android.net.Uri) {
     val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { jpeg(c, photo) }.getOrElse { throw ApiError(400, "התמונה לא נפתחה. צלמו שוב.") } }
     api.update("orders", "id=eq.${o.id}", json("ready_photo" to api.uploadReady(o.id, bytes)))
   }
   fun photoAfter(o: Row, photo: android.net.Uri) = act("התמונה נשמרה. היא תיכנס למייל הבא", reload = ::loadOrders) { addPhoto(o, photo) }
-  fun printLabel(o: Row) = act("המדבקה נשלחה למדפסת") { printer.print(o) }
+  fun printLabel(o: Row) = act("המדבקה נשלחה למדפסת") { printer.print(o); rollId = printer.inside }
   fun saveDeposit(o: Row, amount: Double, then: () -> Unit) = act(if (amount > 0) "סומנה מקדמה של ${money(amount)}" else "המקדמה הוסרה", then, ::loadOrders) {
     api.update("orders", "id=eq.${o.id}&green_invoice_status=is.null", json("deposit_amount" to amount, "deposit_at" to if (amount > 0) o.s("deposit_at").ifBlank { java.time.Instant.now().toString() } else null))
   }
@@ -321,7 +319,7 @@ class Store(app: Application) : AndroidViewModel(app) {
   /** What to do with a label that was just scanned. A label scanned from outside waits for the finger and the orders. */
   fun scanned(text: String?) {
     if (gate != Gate.Open || orders.isEmpty()) { waiting = text; return }
-    val o = Label.order(text)?.let { id -> orders.find { it.id == id } }
+    val o = Label.order(text)?.let { id -> orders.find { it.id == id } } ?: orders.find { Label.isShort(text, it) }
     bad = o == null || !o.done
     if (o == null) { message = "זו לא מדבקה של הזמנה מהרשימה"; return }
     if (o.done && o.s("picked_up_at").isBlank()) return open(o)

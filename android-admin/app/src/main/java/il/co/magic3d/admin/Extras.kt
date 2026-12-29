@@ -99,21 +99,16 @@ fun PhotoPick(orderId: String, value: Uri?, enabled: Boolean, onChange: (Uri?) -
 
 /** Opens Google's own scanner, which needs no camera permission. For an order, giving up offers its list without a label. */
 fun scan(context: Context, store: Store, order: Row? = null) {
-  val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
+  val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE, Barcode.FORMAT_CODE_128).enableAutoZoom().build()
   GmsBarcodeScanning.getClient(context, options).startScan().addOnSuccessListener { store.scanned(it.rawValue) }.addOnCanceledListener { store.unscanned = order }.addOnFailureListener { if (order != null) store.unscanned = order else { store.bad = true; store.message = "הסורק לא נפתח. בדקו אינטרנט ונסו שוב." } }
-}
-
-/** The phone's own print window: works with any printer the phone knows. */
-fun printWindow(context: Context, store: Store, o: Row) {
-  androidx.print.PrintHelper(context).apply { scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT; colorMode = androidx.print.PrintHelper.COLOR_MODE_MONOCHROME }.printBitmap("Magic3D ${o.number}", Label.draw(context, o, store.printer.roll))
 }
 
 @Composable
 fun LabelPanel(store: Store, o: Row, close: () -> Unit) {
-  val context = LocalContext.current; val image = remember(o, store.rollId) { Label.draw(context, o, store.printer.roll) }
+  val image = remember(o, store.rollId) { store.printer.picture(o) }
   Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
     androidx.compose.foundation.Image(image.asImageBitmap(), "תצוגה של המדבקה", Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White).padding(6.dp), contentScale = ContentScale.Fit)
-    Main("הדפסת המדבקה", !store.busy, Icons.Rounded.Print) { close(); if (!store.printer.window) store.printLabel(o) else printWindow(context, store, o) }
+    Main("הדפסת המדבקה", !store.busy, Icons.Rounded.Print) { close(); store.printLabel(o) }
     if (store.printer.host.isBlank()) TextButton({ close(); store.go("printer") }) { Text("חיבור מדפסת המדבקות") }
   }
 }
@@ -122,18 +117,22 @@ fun LabelPanel(store: Store, o: Row, close: () -> Unit) {
 fun PrinterScreen(store: Store) {
   val printer = store.printer; val found = remember { mutableStateMapOf<String, String>() }
   var host by remember { mutableStateOf(printer.host) }; var auto by remember { mutableStateOf(printer.auto) }
-  DisposableEffect(Unit) { val stop = printer.search { name, at -> android.os.Handler(android.os.Looper.getMainLooper()).post { found[name] = at } }; onDispose { stop() } }
+  var inside by remember { mutableStateOf(if (printer.told) printer.inside else "") }; var tape by remember { mutableStateOf(printer.tape) }; var asked by remember { mutableStateOf(false) }; var byHand by remember { mutableStateOf(false) }
+  // One label printer on the network is simply the printer: nothing to choose.
+  DisposableEffect(Unit) { val stop = printer.search { name, at -> android.os.Handler(android.os.Looper.getMainLooper()).post { found[at] = name; if (host.isBlank()) { printer.choose(name, at); host = at } } }; onDispose { stop() } }
+  LaunchedEffect(host) { asked = false; if (host.isNotBlank()) { val ok = printer.look(); inside = if (ok && printer.told) printer.inside else ""; tape = printer.tape; store.rollId = printer.inside; asked = true } }
   Page {
-    item { Panel { Heading("מדפסת מדבקות Brother"); Quiet(if (printer.host.isBlank()) "הטלפון והמדפסת צריכים להיות על אותו Wi‑Fi. המדפסת תופיע כאן לבד." else if (printer.direct) "מחוברת: ${printer.name.ifBlank { ltr(printer.host) }}" else "הדגם הזה מדפיס דרך חלון ההדפסה של הטלפון.") } }
-    item {
-      if (found.isEmpty()) Panel { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("מחפש מדפסות ברשת...", Modifier.padding(start = 14.dp)) } }
-      else Group(found.toList().map { (name, at) -> { Cell({ printer.host = at; printer.name = name; host = at; store.bad = false; store.message = "המדפסת נבחרה" }, false) { Bubble(Icons.Rounded.Print, Sky); Text(name, Modifier.weight(1f).padding(start = 14.dp), maxLines = 2); if (host == at) Icon(Icons.Rounded.Check, "נבחרה", tint = Accent) } } }, 64)
-    }
-    item { Group(listOf({ Input("כתובת ידנית", host, hint = "192.168.1.50", ltr = true) { host = it.trim(); if (Regex("\\d{1,3}(\\.\\d{1,3}){3}").matches(host)) { printer.host = host; printer.name = "" } else if (host.isEmpty()) printer.host = "" } },
-      { Switch("מדבקה יוצאת לבד כשמסיימים הזמנה", auto) { auto = it; printer.auto = it } })) }
-    item { Text("איזה גליל יש במדפסת", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall) }
-    item { Group(ROLLS.map { r -> { Cell({ printer.roll = r; store.rollId = r.id }, false) { Text(r.label, Modifier.weight(1f)); if (store.rollId == r.id) Icon(Icons.Rounded.Check, "נבחר", tint = Accent) } } }) }
-    store.orders.firstOrNull()?.let { o -> item { Second("הדפסת מדבקת ניסיון", Modifier.fillMaxWidth(), Icons.Rounded.Print, !store.busy && printer.host.isNotBlank()) { store.printLabel(o) } } }
+    item { Panel {
+      if (host.isBlank()) { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("מחפש את מדפסת המדבקות", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.titleMedium) } }
+      else Row(verticalAlignment = Alignment.CenterVertically) { Bubble(Icons.Rounded.Print, Sky); Column(Modifier.weight(1f).padding(start = 14.dp)) { Text(ltr(printer.name.ifBlank { host }), style = MaterialTheme.typography.titleMedium, maxLines = 2); Quiet(if (inside.isNotBlank()) "מחוברת, $inside" else if (asked) "נבחרה. היא לא ענתה כרגע" else "בודק מה יש בה...") }; if (inside.isNotBlank()) Icon(Icons.Rounded.Check, "מחוברת", tint = Accent) }
+    } }
+    if (inside.isBlank() && (host.isBlank() || asked)) item { Panel { Heading("לא מתחברת?"); Quiet("המדפסת צריכה להיות על ה‑Wi‑Fi של העסק, אותו אחד של הטלפון. במדפסת:"); listOf("לוחצים על מקש ה‑Wi‑Fi", ltr("Menu > WLAN > Network Setting"), ltr("Infrastructure Mode > Setup Wizard"), "בוחרים את הרשת ומקלידים את הסיסמה שלה").forEachIndexed { i, t -> Text("${i + 1}. $t", Modifier.padding(top = 6.dp)) } } }
+    if (found.size > 1) item { Group(found.toList().map { (at, name) -> { Cell({ printer.choose(name, at); host = at }, false) { Text(ltr(name), Modifier.weight(1f), maxLines = 2); if (host == at) Icon(Icons.Rounded.Check, "נבחרה", tint = Accent) } } }) }
+    if (host.isNotBlank() && asked && inside.isBlank() && printer.tape > 0) { item { Text("רוחב הסרט במדפסת", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall) }
+      item { Group(TAPES.keys.map { mm -> { Cell({ printer.tape = mm; tape = mm; store.rollId = printer.inside }, false) { Text(tapeName(mm), Modifier.weight(1f)); if (tape == mm) Icon(Icons.Rounded.Check, "נבחר", tint = Accent) } } }) } }
+    item { Group(listOf { Switch("מדבקה יוצאת לבד כשמסיימים הזמנה", auto) { auto = it; printer.auto = it } }) }
+    store.orders.firstOrNull()?.let { o -> item { Second("הדפסת מדבקת ניסיון", Modifier.fillMaxWidth(), Icons.Rounded.Print, !store.busy && host.isNotBlank()) { store.printLabel(o) } } }
+    item { if (!byHand) TextButton({ byHand = true }) { Text("הקלדת כתובת המדפסת") } else Group(listOf { var typed by remember { mutableStateOf(host) }; Input("כתובת המדפסת", typed, hint = "192.168.1.50", ltr = true) { typed = it.trim(); if (Regex("\\d{1,3}(\\.\\d{1,3}){3}").matches(typed)) { printer.choose("", typed); host = typed } } }) }
   }
 }
 
