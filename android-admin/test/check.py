@@ -7,7 +7,7 @@ def adb(*a, t=60):
 def sh(c): return adb("shell", c)
 def ui():
     for _ in range(4):
-        sh("uiautomator dump /sdcard/u.xml"); x = adb("exec-out", "cat", "/sdcard/u.xml")
+        sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml"); x = adb("exec-out", "cat", "/sdcard/u.xml")
         try: return list(ET.fromstring(x[x.index("<?xml"):]).iter("node"))
         except Exception: time.sleep(1)
     return []
@@ -37,9 +37,11 @@ sh("svc power stayon true; settings put system screen_off_timeout 1800000")
 def start(extra): sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity {extra}"); time.sleep(4)
 BASE = "--es base http://10.0.2.2:8099"
 sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
-start(f"{BASE} --ez unlocked true"); wait("לטיפול"); time.sleep(3); shot("06-today"); sh("input swipe 500 1700 500 700 400"); time.sleep(2); shot("07-today-scrolled")
-for i, (tab, expect) in enumerate([("orders", "דנה לקוחה"), ("order:00000001-1111-4111-8111-111111111111", "מה הוזמן"), ("reviews", "נועם"), ("products", "מעמד לטלפון"), ("product:00000050-1111-4111-8111-111111111111", "החלפת תמונה|הוספת תמונה"), ("product:", "הוספת תמונה"),
-    ("more", "כספים"), ("customers", "דנה לקוחה"), ("finance", "רווח נקי"), ("colors", "כחול"), ("materials", "PLA"), ("sale", "המבצע פעיל"), ("suggestion", "חיפוש הצעה"), ("calculator", "משקל"), ("settings", "סל ההזמנות"), ("promote", "לשעה"), ("pickup", "ימים סגורים|ראשון"), ("busy", "מצב עמוס פועל"), ("printer", "איזה גליל"), ("neworder", "שם הלקוח"), ("bin", "עומר מהסל"), ("customer:0501234567", "כל ההזמנות"), ("order:00000005-1111-4111-8111-111111111111", "צריך|מה הוזמן"), ("item:00000005-1111-4111-8111-111111111111:0", "מה הלקוח בחר"), ("item:00000001-1111-4111-8111-111111111111:0", "מודל תלת־ממד")]):
+QUICK = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "QUICK"))
+start(f"{BASE} --ez unlocked true"); wait("להכין עכשיו"); time.sleep(3); shot("06-today"); sh("input swipe 500 1700 500 700 400"); time.sleep(2); shot("07-today-scrolled")
+PAGES = [("orders", "דנה לקוחה"), ("order:00000001-1111-4111-8111-111111111111", "מה הוזמן"), ("reviews", "נועם"), ("products", "מעמד לטלפון"), ("product:00000050-1111-4111-8111-111111111111", "החלפת תמונה|הוספת תמונה"), ("product:", "הוספת תמונה"),
+    ("more", "כספים"), ("customers", "דנה לקוחה"), ("finance", "רווח נקי"), ("colors", "כחול"), ("materials", "PLA"), ("sale", "המבצע פעיל"), ("suggestion", "חיפוש הצעה"), ("calculator", "משקל"), ("settings", "סל ההזמנות"), ("promote", "לשעה"), ("pickup", "ימים סגורים|ראשון"), ("busy", "מצב עמוס פועל"), ("printer", "איזה גליל"), ("neworder", "שם הלקוח"), ("bin", "עומר מהסל"), ("customer:0501234567", "כל ההזמנות"), ("order:00000005-1111-4111-8111-111111111111", "צריך|מה הוזמן"), ("item:00000005-1111-4111-8111-111111111111:0", "מה הלקוח בחר"), ("item:00000001-1111-4111-8111-111111111111:0", "מודל תלת־ממד")]
+for i, (tab, expect) in enumerate([] if QUICK else PAGES):
     start(f"{BASE} --ez unlocked true --es tab {tab}"); check(any(wait(e, 8) for e in expect.split("|")), f"screen {tab.split('-')[0]}"); shot(f"{10+i}-{tab.split(':')[0]}{'-new' if tab == 'product:' else ''}")
 OPEN = f"{BASE} --ez unlocked true --es tab"; ID = "-1111-4111-8111-111111111111"
 def down(n=1):
@@ -52,12 +54,20 @@ def press(text, tries=6):
         down()
     return False
 def write(label, text):
-    "Types into the field with this label or hint."
-    every = ui(); hit = [n for n in every if n.get("class") == "android.widget.EditText" and label in ((n.get("content-desc") or "") + (n.get("text") or ""))] or [n for n in every if n.get("text") == label]
-    for n in hit[:1]:
-        if True:
-            x, y = at(n); sh(f"input tap {x} {y}"); time.sleep(1); sh("input keyevent 123"); sh("input keyevent " + "67 " * 24); sh(f"input text {text}"); sh("input keyevent 4"); time.sleep(1); return True
-    return False
+    "Types into the field with this label: the one that carries it, or the one on the same line or just around it."
+    every = ui(); edits = [n for n in every if n.get("class") == "android.widget.EditText"]
+    hit = [n for n in edits if label in (n.get("content-desc") or "") + "|" + (n.get("text") or "")]
+    if not hit:
+        for l in [n for n in every if n.get("text") == label or n.get("content-desc") == label]:
+            box = lambda n: list(map(int, re.findall(r"\d+", n.get("bounds")))); y = at(l)[1]
+            hit = [n for n in edits if box(n)[1] - 40 <= y <= box(n)[3] + 40]
+            if hit: break
+    if not hit: print("no field", label, "| fields:", [(n.get("content-desc"), n.get("text"), n.get("bounds")) for n in edits][:8], flush=True); return False
+    x, y = at(hit[0]); sh(f"input tap {x} {y}"); time.sleep(2)
+    if not any(n.get("focused") == "true" and n.get("class") == "android.widget.EditText" for n in ui()): print("no focus", label, hit[0].get("bounds"), flush=True)
+    sh("input keyevent 123"); sh("input keyevent " + "67 " * 24); sh(f"input text {text}"); time.sleep(1)
+    if "mInputShown=true" in sh("dumpsys input_method"): sh("input keyevent 4"); time.sleep(1)
+    return True
 start(f"{OPEN} printer"); write("כתובת ידנית", "10.0.2.2"); shot("29b-printer")
 start(f"{OPEN} order:00000001{ID}"); shot("30-order-top"); down(); shot("30-order-lower"); press("סיימתי, לצלם ולהדפיס"); time.sleep(7); shot("31-camera")
 sh("input keyevent 27"); time.sleep(5); shot("31b-shot"); took = tap("Done"); time.sleep(3)
@@ -75,11 +85,13 @@ for want in ("מחזיק מפתחות", "התשלום התקבל"): tap(want); t
 shot("32e-checked"); check(press("הכול כאן, נמסר ללקוח", 4) and wait("ביטול המסירה", 12) or press("ביטול המסירה", 6), "after the checklist the order is handed over"); shot("32f-handed")
 start(f"{OPEN} receipt:00000005{ID}"); wait("לתשלום", 8); shot("32g-receipt"); write("מחיר ליחידה ₪", "2.2"); write("כמות", "100"); shot("32h-receipt"); s = texts(); check("₪220" in s and "220.0" not in s, "100 times 2.2 is 220"); press("הנחה למוצר הזה", 2); down(4); shot("32i-receipt"); press("ביט", 3); down(2); shot("32j-receipt"); press("קבלת ניסיון", 3); wait("הפקה", 6); shot("32k-receipt"); press("הפקה", 1); check(wait("קבלת ניסיון", 8), "a test receipt is made"); shot("32l-receipt")
 start(f"{OPEN} order:00000005{ID}"); press("סימון מקדמה", 6); wait("כמה שולם", 8); write("כמה שולם ₪", "50"); shot("32s-deposit"); press("שמירה", 1); check(wait("שולמה מקדמה", 10), "a deposit is marked"); shot("32t-deposit")
-open("/tmp/r.pdf","wb").write(b"%PDF-1.4\n%%EOF\n"); adb("push", "/tmp/r.pdf", "/sdcard/Download/receipt.pdf"); start(f"{OPEN} order:00000004{ID}"); press("צירוף קבלה כ־PDF", 8); time.sleep(4); shot("32u-pick"); tap("receipt.pdf"); time.sleep(3); shot("32v-all"); press("כן, הכול שולם", 1); check(wait("קבלה מצורפת", 10), "a PDF receipt is attached"); shot("32w-attached")
+open("/tmp/r.pdf","wb").write(b"%PDF-1.4\n%%EOF\n"); adb("push", "/tmp/r.pdf", "/sdcard/Download/receipt.pdf"); sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/receipt.pdf"); start(f"{OPEN} order:00000004{ID}"); press("צירוף קבלה כ־PDF", 8); time.sleep(4); shot("32u-pick"); tap("Show roots"); time.sleep(2); tap("Downloads"); time.sleep(3); shot("32u-down"); tap("receipt.pdf"); time.sleep(3); shot("32v-all"); press("כן, הכול שולם", 1); check(wait("קבלה מצורפת", 10), "a PDF receipt is attached"); shot("32w-attached")
 start(f"{OPEN} edit:00000005{ID}"); wait("שם הלקוח", 8); shot("32m-edit"); write("שם הלקוח", "Edited"); press("שמירת השינויים", 10); check(wait("השינויים נשמרו", 8) or "Edited" in texts(), "an order can be edited"); shot("32n-edited")
 start(f"{OPEN} edit:00000002{ID}"); wait("שם הלקוח", 8); down(); shot("32o-edit-paid"); check("אי אפשר לשנות כמות" in texts() or press("ההזמנה כבר שולמה, ולכן אי אפשר לשנות כמות או מחיר.", 4), "a paid order keeps its price")
 start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); check(wait("פרטי הלקוח", 8), "a customer can be edited"); shot("32p-customer")
 start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
+if QUICK:
+    open(f"{OUT}/result.txt", "w").write("QUICK\n" + "\n".join(fails)); print("QUICK DONE"); sys.exit()
 start(f"{OPEN} item:00000001{ID}:0"); press("מודל תלת־ממד"); check(wait("אצבע אחת מסובבת", 15), "the 3D model opens"); shot("33-model"); sh("input swipe 300 1000 800 1200 300"); time.sleep(1); shot("34-model-turned")
 start(f"{OPEN} item:00000005{ID}:0"); down(); shot("35-custom"); down(); shot("36-prompt"); check(press("העתקת הפרומפט", 12) and wait("הועתק", 6), "the prompt is copied")
 start(f"{OPEN} order:00000005{ID}"); down(2); shot("37-quote"); f = [n for n in ui() if n.get("class") == "android.widget.EditText"]; print("quote fields", len(f))
@@ -141,12 +153,12 @@ if len(f) == 2:
     x, y = at([n for n in ui() if n.get("class") == "android.widget.EditText"][1]); sh(f"input tap {x} {y}"); time.sleep(1); sh("input text secret"); sh("input keyevent 4"); time.sleep(1)
     tap("התחברות"); time.sleep(4)
 shot("02-finger"); check("נוגעים כאן ונכנסים" in texts(), "asks for the fingerprint after sign-in, with no window of the phone")
-finger(5); shot("02b-wrong"); time.sleep(1); check("לטיפול" not in texts(), "a wrong finger does not open it")
-press("העיגול לא על החיישן? מזיזים כאן", 1); shot("02c-move"); sh("input swipe 540 1900 540 2060 600"); time.sleep(1); shot("02d-moved"); press("שמירה", 1); time.sleep(2); shot("02e-place"); finger(1); check(wait("לטיפול"), "the right finger opens it"); shot("03-open")
-start(BASE); s = texts(); check("סיסמה" not in s and "לטיפול" not in s, "the next start asks for no password and shows no data"); shot("04-next-start")
-finger(1); check(wait("לטיפול"), "the next start opens with the finger alone")
-sh("input swipe 500 700 500 1700 300"); time.sleep(3); check("לטיפול" in texts(), "pulling to refresh does not lock"); shot("05-home")
-sh("input keyevent 3"); time.sleep(2); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(2); check("לטיפול" in texts(), "a short exit does not lock")
+finger(5); shot("02b-wrong"); time.sleep(1); check("להכין עכשיו" not in texts(), "a wrong finger does not open it")
+press("העיגול לא על החיישן? מזיזים כאן", 1); shot("02c-move"); sh("input swipe 540 1900 540 2060 600"); time.sleep(1); shot("02d-moved"); press("שמירה", 1); time.sleep(2); shot("02e-place"); finger(1); check(wait("להכין עכשיו"), "the right finger opens it"); shot("03-open")
+start(BASE); s = texts(); check("סיסמה" not in s and "להכין עכשיו" not in s, "the next start asks for no password and shows no data"); shot("04-next-start")
+finger(1); check(wait("להכין עכשיו"), "the next start opens with the finger alone")
+sh("input swipe 500 700 500 1700 300"); time.sleep(3); check("להכין עכשיו" in texts(), "pulling to refresh does not lock"); shot("05-home")
+sh("input keyevent 3"); time.sleep(2); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(2); check("להכין עכשיו" in texts(), "a short exit does not lock")
 
 log = adb("logcat", "-d", "-s", "AndroidRuntime:E"); open(f"{OUT}/crashes.txt", "w").write(log); check(f"Process: {PKG}" not in log, "no crash")
 open(f"{OUT}/result.txt", "w").write("ALL OK" if not fails else "FAILED:\n" + "\n".join(fails)); print(open(f"{OUT}/result.txt").read())
