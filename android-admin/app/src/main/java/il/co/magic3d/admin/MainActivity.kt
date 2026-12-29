@@ -79,7 +79,7 @@ class MainActivity : FragmentActivity() {
     if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
     if (BuildConfig.CHECK && savedInstanceState == null) intent.getStringExtra("base")?.let { store.demo(it, intent.getBooleanExtra("unlocked", false)) }
     if (savedInstanceState == null) route(intent)
-    setContent { AppTheme { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalBars provides WindowInsets.systemBars.asPaddingValues()) { App(store, ::askFinger) } } }
+    setContent { AppTheme { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, LocalBars provides WindowInsets.systemBars.asPaddingValues()) { Stage { App(store, ::askFinger) } } } }
     lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(15_000); store.poll() } } }
     lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { Push.received.collect { if (it > 0) store.poll() } } }
     lifecycleScope.launch { Push.changed.collect { if (store.gate == Gate.Open) store.syncPush() } }

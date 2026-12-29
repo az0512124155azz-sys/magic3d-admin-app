@@ -1,5 +1,7 @@
 package il.co.magic3d.admin
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -370,23 +372,31 @@ fun Switch(label: String, value: Boolean, enabled: Boolean = true, onChange: (Bo
 
 /** The phone's own bars, measured by the main window. A window over it is not always told about them, and then its lowest buttons would sit under the phone's. */
 val LocalBars = androidx.compose.runtime.compositionLocalOf { PaddingValues(0.dp) }
+
+/** Where open panels are drawn: on top of the app, in its own window, so they always know where the phone's buttons and keyboard are. */
+val LocalStage = androidx.compose.runtime.staticCompositionLocalOf { androidx.compose.runtime.mutableStateListOf<@Composable () -> Unit>() }
 @Composable
-fun Modifier.clearOfBars(): Modifier {
-  val outer = LocalBars.current; val own = WindowInsets.systemBars.asPaddingValues(); val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-  val view = androidx.compose.ui.platform.LocalView.current; var typed by remember { mutableStateOf(0.dp) }; val density = androidx.compose.ui.platform.LocalDensity.current
-  // The keyboard is read straight from the window: Compose does not hear about it in every panel, and then it hid the field and the save button.
-  LaunchedEffect(view) { while (true) { typed = with(density) { (androidx.core.view.ViewCompat.getRootWindowInsets(view)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0).toDp() }; kotlinx.coroutines.delay(60) } }
-  val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-  androidx.compose.runtime.SideEffect { window?.let { @Suppress("DEPRECATION") it.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); androidx.core.view.WindowCompat.setDecorFitsSystemWindows(it, false) } }
-  return padding(top = maxOf(outer.calculateTopPadding(), own.calculateTopPadding()), bottom = maxOf(outer.calculateBottomPadding(), own.calculateBottomPadding(), keys, typed))
+fun Stage(app: @Composable () -> Unit) {
+  val open = remember { androidx.compose.runtime.mutableStateListOf<@Composable () -> Unit>() }
+  CompositionLocalProvider(LocalStage provides open) { Box(Modifier.fillMaxSize()) {
+    // While a panel is open the screen behind it is out of reach, also for screen readers.
+    Box(if (open.isEmpty()) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics { }) { app() }
+    open.toList().forEach { panel -> androidx.compose.runtime.key(panel) { panel() } }
+  } }
 }
 
 /** A panel that rises from the bottom, for adding or changing one thing. */
 @Composable
-fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-  val rise = remember { androidx.compose.animation.core.Animatable(1f) }
-  LaunchedEffect(Unit) { rise.animateTo(0f, spring(.86f, 420f)) }
-  Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).clearOfBars(), Alignment.BottomCenter) {
+fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+  val stage = LocalStage.current; val name by rememberUpdatedState(title); val close by rememberUpdatedState(onDismiss); val body by rememberUpdatedState(content)
+  DisposableEffect(stage) { val panel: @Composable () -> Unit = { Rising(name, { close() }) { body() } }; stage.add(panel); onDispose { stage.remove(panel) } }
+}
+@Composable
+private fun Rising(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+  val rise = remember { androidx.compose.animation.core.Animatable(1f) }; val focus = androidx.compose.ui.platform.LocalFocusManager.current
+  LaunchedEffect(Unit) { focus.clearFocus(); rise.animateTo(0f, spring(.86f, 420f)) }
+  androidx.activity.compose.BackHandler(onBack = onDismiss)
+  Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * (1f - rise.value).coerceIn(0f, 1f)) }.clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).systemBarsPadding().imePadding(), Alignment.BottomCenter) {
     Column(Modifier.graphicsLayer { translationY = 120.dp.toPx() * rise.value; alpha = 1f - .7f * rise.value.coerceIn(0f, 1f) }.padding(8.dp).widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.background)
       .clickable(remember { MutableInteractionSource() }, null) { }.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
       Box(Modifier.size(38.dp, 5.dp).background(MaterialTheme.colorScheme.outline, CircleShape))

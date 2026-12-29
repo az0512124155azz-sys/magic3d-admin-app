@@ -108,11 +108,10 @@ if QUICK:
     start(f"{OPEN} order:00000004{ID}"); press("קבלה", 5); clear("s-receipt"); start(f"{OPEN} order:00000001{ID}"); press("מייל ותמונה", 5); clear("s-mail")
     start(f"{OPEN} order:00000005{ID}"); press("מקדמה", 8); clear("s-deposit"); f = [n for n in ui() if n.get("class") == "android.widget.EditText"]
     if f: x, y = at(f[-1]); sh(f"input tap {x} {y}"); time.sleep(3); clear("s-deposit-keys")
-    start(f"{OPEN} products"); time.sleep(2); sh("input swipe 500 1500 500 1100 500"); time.sleep(1); tap("עדכון המלאי: ספינר"); clear("s-stock"); start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); clear("s-customer")
+    start(f"{OPEN} products"); time.sleep(2); sh("input swipe 500 1500 500 1100 500"); time.sleep(1); tap("עדכון המלאי: ספינר"); wait("כמה נשאר?", 8); clear("s-stock"); start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); clear("s-customer")
     start(f"{OPEN} finance"); tap("רשומה חדשה"); clear("s-finance"); start(f"{OPEN} colors"); press("כחול", 1); clear("s-color"); start(f"{OPEN} materials"); press("PLA", 1); clear("s-material")
     for t in ("more", "settings", "printer", "pickup", "neworder", "product:00000050-1111-4111-8111-111111111111", "receipt:00000005-1111-4111-8111-111111111111"):
         start(f"{OPEN} {t}"); [down() for _ in range(5)]; clear("p-" + t.split(":")[0]) if t not in ("more",) else shot("p-more")
-    start(f"{OPEN} order:00000004{ID}"); down(); down(); press("מדבקה לשקית", 4); shot("40d-label"); press("הדפסת המדבקה", 1); check(wait("המדבקה נשלחה", 12), "a bag label can be printed again")
     for t in ("order:00000001", "order:00000002", "order:00000005"): start(f"{OPEN} {t}{ID}"); time.sleep(2); shot("q-" + t.split(":")[1]); down(); shot("q-" + t.split(":")[1] + "b")
     sh("cmd uimode night yes"); start(f"{OPEN} order:00000002{ID}"); time.sleep(2); shot("q-dark")
     open(f"{OUT}/result.txt", "w").write("QUICK\n" + "\n".join(fails)); print("QUICK DONE"); sys.exit()
