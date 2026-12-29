@@ -141,7 +141,7 @@ private fun Full(ground: Color, onClose: () -> Unit, content: @Composable BoxSco
   }
   Box(Modifier.fillMaxSize().background(ground)) {
     content()
-    Box(Modifier.statusBarsPadding().padding(16.dp).size(48.dp).align(Alignment.TopStart).press(amount = .9f, onClick = onClose).background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), CircleShape), Alignment.Center) { Icon(Icons.Rounded.Close, "סגירה") }
+    Box(Modifier.padding(top = maxOf(LocalBars.current.calculateTopPadding(), WindowInsets.statusBars.asPaddingValues().calculateTopPadding())).padding(16.dp).size(48.dp).align(Alignment.TopStart).press(amount = .9f, onClick = onClose).background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), CircleShape), Alignment.Center) { Icon(Icons.Rounded.Close, "סגירה") }
   }
 }
 
@@ -168,7 +168,7 @@ fun ModelViewer(title: String, tint: Color, onClose: () -> Unit, load: suspend (
       Box(Modifier.fillMaxSize().pointerInput(Unit) {
         detectTransformGestures { _, pan, scale, _ -> touched = true; yaw += pan.x * .3f / zoom.coerceAtLeast(1f); pitch = (pitch + pan.y * .3f / zoom.coerceAtLeast(1f)).coerceIn(-90f, 90f); zoom = (zoom * scale).coerceIn(.5f, 14f) }
       }.pointerInput(Unit) { detectTapGestures(onDoubleTap = { touched = false; zoom = 1f; pitch = 18f }) })
-      Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(horizontal = 22.dp, vertical = 14.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+      Column(Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(LocalBars.current.calculateBottomPadding(), WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())).padding(16.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .92f), androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(horizontal = 22.dp, vertical = 14.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Quiet("${ltr(m.size.joinToString(" × ") { if (it < 10) String.format(java.util.Locale.US, "%.1f", it) else it.toInt().toString() })} מ״מ")
         Quiet("אצבע אחת מסובבת, שתיים מקרבות")

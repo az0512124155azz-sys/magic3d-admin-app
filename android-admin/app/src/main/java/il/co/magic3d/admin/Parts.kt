@@ -368,12 +368,22 @@ fun Input(label: String, value: String, number: Boolean = false, lines: Int = 1,
 @Composable
 fun Switch(label: String, value: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Box(Modifier.padding(horizontal = 18.dp, vertical = 3.dp)) { Toggle(label, value, enabled, onChange) }
 
+/** The phone's own bars, measured by the main window. A window over it is not always told about them, and then its lowest buttons would sit under the phone's. */
+val LocalBars = androidx.compose.runtime.compositionLocalOf { PaddingValues(0.dp) }
+@Composable
+fun Modifier.clearOfBars(): Modifier {
+  val outer = LocalBars.current; val own = WindowInsets.systemBars.asPaddingValues(); val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+  val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+  androidx.compose.runtime.SideEffect { window?.let { @Suppress("DEPRECATION") it.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); androidx.core.view.WindowCompat.setDecorFitsSystemWindows(it, false) } }
+  return padding(top = maxOf(outer.calculateTopPadding(), own.calculateTopPadding()), bottom = maxOf(outer.calculateBottomPadding(), own.calculateBottomPadding(), keys))
+}
+
 /** A panel that rises from the bottom, for adding or changing one thing. */
 @Composable
 fun Sheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
   val rise = remember { androidx.compose.animation.core.Animatable(1f) }
   LaunchedEffect(Unit) { rise.animateTo(0f, spring(.86f, 420f)) }
-  Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).systemBarsPadding().imePadding(), Alignment.BottomCenter) {
+  Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss).clearOfBars(), Alignment.BottomCenter) {
     Column(Modifier.graphicsLayer { translationY = 120.dp.toPx() * rise.value; alpha = 1f - .7f * rise.value.coerceIn(0f, 1f) }.padding(8.dp).widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp)).background(MaterialTheme.colorScheme.background)
       .clickable(remember { MutableInteractionSource() }, null) { }.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
       Box(Modifier.size(38.dp, 5.dp).background(MaterialTheme.colorScheme.outline, CircleShape))

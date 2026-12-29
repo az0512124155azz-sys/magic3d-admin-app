@@ -36,6 +36,16 @@ sh("settings put global hide_error_dialogs 1"); time.sleep(20); tap("Wait")
 sh("svc power stayon true; settings put system screen_off_timeout 1800000")
 def start(extra): sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity {extra}"); time.sleep(4)
 BASE = "--es base http://10.0.2.2:8099"
+# The owner's phone has three buttons at the bottom; whatever can be tapped must stay above them.
+sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton; cmd overlay disable com.android.internal.systemui.navbar.gestural; settings put secure navigation_mode 0"); time.sleep(4)
+def clear(name):
+    "Nothing in the open sheet may reach under the phone's own buttons, with the keyboard open as well."
+    time.sleep(1.5); shot(name); info = sh("dumpsys window"); m = re.search(r"mNavigationBar.*|type=navigationBars.*?frame=\[\d+,(\d+)\]", info)
+    tops = [int(y) for y in re.findall(r"type=navigationBars[^\n]*?frame=\[\d+,(\d+)\]", info) if int(y) > 0]; limit = min(tops) if tops else 2274
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        k = [int(y) for y in re.findall(r"type=ime[^\n]*?frame=\[\d+,(\d+)\]", info) if int(y) > 0]; limit = min([limit] + k)
+    low = max([int(re.findall(r"\d+", n.get("bounds"))[3]) for n in ui() if n.get("package") == PKG and n.get("clickable") == "true" and (n.get("text") or n.get("content-desc") or n.get("class") == "android.widget.EditText")] + [0])
+    words = [(n.get("text"), int(re.findall(r"\d+", n.get("bounds"))[3])) for n in ui() if n.get("package") == PKG and n.get("text")]; low = max([low] + [b for _, b in words]); check(0 < low <= limit, f"{name} is above the phone's buttons ({low} of {limit})")
 sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
 QUICK = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "QUICK"))
 start(f"{BASE} --ez unlocked true"); wait("להכין עכשיו"); time.sleep(3); shot("06-today"); sh("input swipe 500 1700 500 700 400"); time.sleep(2); shot("07-today-scrolled")
@@ -91,6 +101,14 @@ start(f"{OPEN} edit:00000002{ID}"); wait("שם הלקוח", 8); down(); shot("32
 start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); check(wait("פרטי הלקוח", 8), "a customer can be edited"); shot("32p-customer")
 start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); check(wait("כמה נשאר?", 8), "stock is updated from the list"); shot("32q-stock"); write("כמות במלאי", "7"); press("שמירה", 1); check(wait("נשארו 7", 8), "the new stock is shown"); shot("32r-stock")
 if QUICK:
+    for tag, row in (("message", "הודעה ללקוח"), ("label", "מדבקה לשקית"), ("note", "הערה פרטית")): start(f"{OPEN} order:00000002{ID}"); press(row, 5); clear("s-" + tag)
+    start(f"{OPEN} order:00000004{ID}"); press("קבלה", 5); clear("s-receipt"); start(f"{OPEN} order:00000001{ID}"); press("מייל ותמונה", 5); clear("s-mail")
+    start(f"{OPEN} order:00000005{ID}"); press("מקדמה", 8); clear("s-deposit"); f = [n for n in ui() if n.get("class") == "android.widget.EditText"]
+    if f: x, y = at(f[-1]); sh(f"input tap {x} {y}"); time.sleep(3); clear("s-deposit-keys")
+    start(f"{OPEN} products"); tap("עדכון המלאי: ספינר"); clear("s-stock"); start(f"{OPEN} customer:0501234567"); tap("עריכת הלקוח"); clear("s-customer")
+    start(f"{OPEN} finance"); tap("רשומה חדשה"); clear("s-finance"); start(f"{OPEN} colors"); press("כחול", 1); clear("s-color"); start(f"{OPEN} materials"); press("PLA", 1); clear("s-material")
+    for t in ("more", "settings", "printer", "pickup", "neworder", "product:00000050-1111-4111-8111-111111111111", "receipt:00000005-1111-4111-8111-111111111111"):
+        start(f"{OPEN} {t}"); [down() for _ in range(5)]; clear("p-" + t.split(":")[0]) if t not in ("more",) else shot("p-more")
     start(f"{OPEN} order:00000004{ID}"); down(); down(); press("מדבקה לשקית", 4); shot("40d-label"); press("הדפסת המדבקה", 1); check(wait("המדבקה נשלחה", 12), "a bag label can be printed again")
     for t in ("order:00000001", "order:00000002", "order:00000005"): start(f"{OPEN} {t}{ID}"); time.sleep(2); shot("q-" + t.split(":")[1]); down(); shot("q-" + t.split(":")[1] + "b")
     sh("cmd uimode night yes"); start(f"{OPEN} order:00000002{ID}"); time.sleep(2); shot("q-dark")
