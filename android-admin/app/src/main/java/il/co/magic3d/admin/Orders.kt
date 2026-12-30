@@ -34,6 +34,7 @@ private fun state(o: Row): Pair<String, Color> = when {
   o.s("green_invoice_status") == "sandbox_paid" -> "תשלום בדיקה" to Warn
   o.paid -> "שולם" to Good
   o.verifying -> "בבדיקה" to Warn
+  o.charge > 0 -> "מחכה לתשלום" to Accent
   o.deposit > 0 -> (if (o.left > 0 || o.n("final_price") <= 0) "שולמה מקדמה" else "שולם") to Good
   o.s("quote_status") == "accepted" -> "ההצעה אושרה" to Good
   o.s("quote_status") == "sent" -> "מחכה ללקוח" to Accent
@@ -97,6 +98,7 @@ fun OrderScreen(store: Store, id: String) {
   when (ask) {
     "bin" -> Confirm("למחוק את ההזמנה? אפשר לשחזר אותה שבוע מההגדרות. ההיסטוריה והקבלה של הלקוח נשמרות.", "מחיקה", { ask = "" }) { store.toBin(o) }
     "deposit" -> DepositSheet(store, o) { ask = "" }
+    "charge" -> ChargeSheet(store, o, email, { email = it }) { ask = "" }
     "undo" -> Confirm("ההזמנה לא נמסרה? היא תחזור למצב מוכנה.", "החזרה", { ask = "" }) { store.uncollect(o) }
     "bare" -> Confirm("להמשיך בלי תמונה? המדבקה תודפס, ההזמנה תסומן כמוכנה והלקוח יקבל מייל.", "להמשיך בלי", { ask = "" }) { store.ready(o, note, null) }
   }
@@ -121,6 +123,7 @@ fun OrderScreen(store: Store, id: String) {
   store.unscanned?.let { u -> Confirm("לפתוח את רשימת הבדיקה בלי לסרוק מדבקה?", "פתיחה", { store.unscanned = null }) { store.open(u) } }
   TopAction(Icons.Rounded.DeleteOutline, "מחיקת ההזמנה", danger = true) { ask = "bin" }
   sheet?.let { which -> OrderSheet(store, o, which, note, { note = it }, email, { email = it }, { sheet = null }, { sheet = null; ask = it }, { sheet = null; pdf.launch(arrayOf("application/pdf")) }) }
+  LaunchedEffect(o.id, o.charge > 0) { if (o.charge > 0) store.lookForPayment(o) }
   val waiting = o.done && o.s("picked_up_at").isBlank()
   Page {
     item {
@@ -178,8 +181,9 @@ fun OrderScreen(store: Store, id: String) {
     // Everything else waits behind one line each.
     item {
       Group(listOfNotNull<@Composable () -> Unit>(
+        if (o.manual && o.custom && (o.left > 0 || o.n("final_price") <= 0)) { { More("חיוב הלקוח", Icons.Rounded.CreditCard, Sky, if (o.charge > 0) "מחכה ל־${ltr(money(o.charge))}" else "") { ask = "charge" } } } else null,
         if (o.manual && o.s("picked_up_at").isBlank()) { { More("מקדמה", Icons.Rounded.Payments, Mint, if (o.deposit > 0) money(o.deposit) else "") { ask = "deposit" } } } else null,
-        if (o.manual) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, when (o.receipts.size) { 0 -> ""; 1 -> "מצורפת"; else -> "${o.receipts.size} מצורפות" }) { sheet = "receipt" } } } else if (receipt) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, "") { store.receipt(o) { context.open(it) } } } } else null,
+        if (o.manual || o.receipts.isNotEmpty()) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, when (o.receipts.size + (if (receipt) 1 else 0)) { 0 -> ""; 1 -> "מצורפת"; else -> "${o.receipts.size + (if (receipt) 1 else 0)} מצורפות" }) { sheet = "receipt" } } } else if (receipt) { { More("קבלה", Icons.AutoMirrored.Rounded.ReceiptLong, Violet, "") { store.receipt(o) { context.open(it) } } } } else null,
         if (o.canApprove || o.done) { { More("מדבקה לשקית", Icons.Rounded.Print, Sky, "") { sheet = "label" } } } else null,
         if (o.canApprove) { { More("הודעה ללקוח", Icons.Rounded.Email, Sun, note.ifBlank { if (o.s("customer_email").isBlank()) "אין מייל" else "" }) { sheet = "message" } } } else null,
         if (o.done) { { More("מייל ותמונה", Icons.Rounded.Email, Sun, if (o.s("ready_email_at").isBlank()) "לא נשלח" else "נשלח") { sheet = "mail" } } } else null,
@@ -203,15 +207,15 @@ private fun OrderSheet(store: Store, o: Row, which: String, note: String, onNote
     when (which) {
       "receipt" -> {
         if (o.receipts.isNotEmpty()) {
-          Group(o.receipts.map { p -> {
+          Group(o.receipts.map<Paper, @Composable () -> Unit> { p -> {
             Cell({ store.showReceipt(p) { context.open(it) } }, false) {
               Column(Modifier.weight(1f)) { Text(p.title, fontWeight = FontWeight.Medium); Quiet(time(p.at)) }
-              IconButton({ gone = p }, enabled = !store.busy) { Icon(Icons.Rounded.DeleteOutline, "הסרת הקבלה", tint = MaterialTheme.colorScheme.error) }
+              if (o.manual) IconButton({ gone = p }, enabled = !store.busy) { Icon(Icons.Rounded.DeleteOutline, "הסרת הקבלה", tint = MaterialTheme.colorScheme.error) }
             }
-          } })
+          } } + if (o.manual) emptyList() else listOf<@Composable () -> Unit>({ Cell({ store.receipt(o) { context.open(it) } }, false) { Text("קבלה על היתרה", Modifier.weight(1f), fontWeight = FontWeight.Medium) } }))
           Quiet("נשלחות ללקוח עם המיילים. לחיצה פותחת את הקובץ.")
         }
-        Second(if (o.receipts.isEmpty()) "צירוף קבלה כ־PDF" else "צירוף קבלה נוספת", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy, onClick = pdf)
+        if (o.manual) Second(if (o.receipts.isEmpty()) "צירוף קבלה כ־PDF" else "צירוף קבלה נוספת", Modifier.fillMaxWidth(), Icons.Rounded.UploadFile, !store.busy, onClick = pdf)
         if (o.custom && o.receipts.isEmpty()) Second("הכנת קבלה", Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ReceiptLong, !store.busy) { close(); store.go("receipt:${o.id}") }
         gone?.let { p -> Confirm("להסיר את \"${p.title}\"? הלקוח לא יראה אותה יותר.", "הסרה", { gone = null }) { store.detach(o, p) } }
       }
@@ -246,6 +250,43 @@ private fun DepositSheet(store: Store, o: Row, onDismiss: () -> Unit) = Sheet("�
   if (wrong) Text("המקדמה גבוהה ממחיר ההזמנה.", color = MaterialTheme.colorScheme.error) else if (price > 0) Line("יישאר לתשלום", money(cents(price - (v ?: 0.0))), Accent)
   Main("שמירה", !store.busy && !wrong && (v ?: 0.0) > 0, Icons.Rounded.Check) { store.saveDeposit(o, v!!, onDismiss) }
   if (o.deposit > 0) Second("הסרת המקדמה", Modifier.fillMaxWidth(), enabled = !store.busy, danger = true) { store.saveDeposit(o, 0.0, onDismiss) }
+}
+
+/** Asks this customer to pay by card, or shows the request that is already waiting. */
+@Composable
+private fun ChargeSheet(store: Store, o: Row, email: String, onEmail: (String) -> Unit, onDismiss: () -> Unit) = Sheet("חיוב הלקוח", onDismiss) {
+  val agreed = o.s("quote_status") == "accepted" && o.n("final_price") > 0
+  var ask by remember { mutableStateOf("") }; var
+  var price by remember { mutableStateOf(listOf(o.n("final_price"), o.n("quote_price")).firstOrNull { it > 0 }?.let(::num).orEmpty()) }
+  var part by remember { mutableStateOf<String?>(null) }; var note by remember { mutableStateOf("") }
+  val total = if (agreed) o.n("final_price") else price.amount()?.let(::cents)?.takeIf { it > 0 }
+  // After a deposit only all the rest can be asked for.
+  val left = total?.let { cents(it - o.deposit) }; val typed = part; val sum = if (typed == null) left else typed.amount()?.let(::cents)
+  val wrong = if (sum == null) !typed.isNullOrBlank() else left != null && (sum < 1 || sum > left || sum > 5000)
+  val send = { v: Double -> store.charge(o, total ?: v, v, note, email, onDismiss) }
+  val good = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+").matches(email.trim())
+  if (ask == "send") Confirm("לשלוח ל־${ltr(email.trim())} בקשת תשלום של ${money(sum ?: 0.0)}?", "שליחה", { ask = "" }) { ask = ""; send(sum!!) }
+  if (ask == "again") Confirm("לשלוח שוב ל־${ltr(email.trim())} את בקשת התשלום של ${money(o.charge)}?", "שליחה", { ask = "" }) { ask = ""; send(o.charge) }
+  if (ask == "cancel") Confirm("לבטל את בקשת התשלום? הלקוח לא יוכל לשלם אותה.", "ביטול הבקשה", { ask = "" }) { ask = ""; store.uncharge(o, onDismiss) }
+  if (o.charge > 0) {
+    Line("מחכים לתשלום", money(o.charge), Accent)
+    Line("נשלחה", time(o.s("charge_at")))
+    Quiet("כשהלקוח ישלם תגיע אליך התראה, והקבלה תתווסף להזמנה.")
+    Main("בדיקה אם שולם", !store.busy, Icons.Rounded.Refresh) { store.syncPayment(o) }
+    Second("שליחה חוזרת של המייל", Modifier.fillMaxWidth(), Icons.Rounded.Email, !store.busy && good) { ask = "again" }
+    Second("ביטול הבקשה", Modifier.fillMaxWidth(), enabled = !store.busy, danger = true) { ask = "cancel" }
+  } else {
+    if (!agreed) Group(listOf({ Input("מחיר ההזמנה ₪", price, true, hint = "0", error = price.isNotBlank() && total == null) { price = it.take(12) } }))
+    if (o.deposit > 0) Line("כבר שולם", money(o.deposit), Good)
+    Group(listOfNotNull<@Composable () -> Unit>(
+      if (o.deposit > 0) null else { { Input("כמה לחייב ₪", part ?: left?.let(::num).orEmpty(), true, hint = "0", error = wrong) { part = it.take(12) } } },
+      { Input("המייל של הלקוח", email, ltr = true, error = email.isNotBlank() && !good) { onEmail(it) } },
+      { Input("הודעה ללקוח, לא חובה", note, lines = 2) { note = it.take(1000) } }))
+    if (o.deposit <= 0 && left != null) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Second("הכול", Modifier.weight(1f)) { part = null }; Second("חצי", Modifier.weight(1f)) { part = num(cents(left / 2)) } }
+    if (wrong) Text(if (sum == null) "הסכום לא תקין." else if (sum > 5000) "אפשר לחייב עד 5,000 ₪ בתשלום אחד." else if (left != null && sum > left) "הסכום גבוה ממה שנשאר לתשלום." else "הסכום נמוך מדי.", color = MaterialTheme.colorScheme.error)
+    else Quiet("הלקוח יקבל מייל עם כפתור לתשלום בכרטיס. אחרי התשלום הקבלה תישלח אליו ותתווסף להזמנה.")
+    Main(if (store.busy) "רגע..." else "חיוב" + (sum?.takeIf { it > 0 }?.let { " של " + money(it) } ?: ""), !store.busy && good && sum != null && left != null && !wrong, Icons.Rounded.CreditCard) { ask = "send" }
+  }
 }
 
 /** The label did not come out, so nothing was marked or sent yet. */

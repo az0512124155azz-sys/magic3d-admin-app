@@ -32,8 +32,10 @@ val Row.custom get() = s("order_type") != "catalog"
 /** Money taken before the work began, and what is still to be collected. */
 val Row.deposit get() = if (manual) n("deposit_amount") else 0.0
 val Row.left get() = if (manual) cents(maxOf(0.0, n("final_price") - deposit)) else 0.0
-/** The receipts the owner attached himself: with a deposit there are two. */
-val Row.receipts: List<Paper> get() = if (!manual) emptyList() else (if (s("receipt_uploaded_at").isNotBlank()) listOf(Paper(0, s("receipt_uploaded_at"), "", "receipts/$id.pdf")) else emptyList()) +
+/** What this customer was asked to pay by card and did not pay yet. */
+val Row.charge get() = if (manual && custom) n("charge_amount") else 0.0
+/** The receipts kept with the order: those the owner attached, and those of online payments. The shop's own receipt of a full payment is opened by itself. */
+val Row.receipts: List<Paper> get() = (if (!manual) emptyList() else if (s("receipt_uploaded_at").isNotBlank()) listOf(Paper(0, s("receipt_uploaded_at"), "", "receipts/$id.pdf")) else emptyList()) +
   rows("receipt_files").map { Paper(it.i("n"), it.s("at"), it.s("what"), "receipts/$id-${it.i("n")}.pdf") }
 class Paper(val n: Int, val at: String, val what: String, val path: String) { val title get() = when (what) { "deposit" -> "קבלה על המקדמה"; "rest" -> "קבלה על היתרה"; "all" -> "קבלה על כל הסכום"; else -> "קבלה" } }
 /** Nobody has paid and no price was agreed yet. */
@@ -364,9 +366,17 @@ class Store(app: Application) : AndroidViewModel(app) {
   suspend fun fileUrl(path: String): String = if (path.startsWith("https://") || path.startsWith("http://")) path else
     api.function("order-file-access", json("action" to "read", "path" to path)).optString("signedUrl").ifBlank { throw ApiError(404, "הקובץ לא זמין") }
   suspend fun productModel(id: String): ByteArray = api.bytes(api.function("get-stl-url", json("productId" to id)).optString("signedUrl").ifBlank { throw ApiError(404, "אין קובץ מודל") })
-  fun syncPayment(o: Row) = act(null, reload = ::loadOrders) {
-    message = if (api.function("morning-checkout", json("action" to "admin_sync", "order_id" to o.id)).optString("status") == "paid") "התשלום אומת" else "עדיין לא נמצא תשלום מאומת"
+  private suspend fun isPaid(o: Row) = try { api.function("morning-checkout", json("action" to "admin_sync", "order_id" to o.id)).optString("status") == "paid" }
+    catch (e: ApiError) { if (e.code == 404) false else throw e }
+  fun syncPayment(o: Row) = act(null, reload = ::loadOrders) { message = if (isPaid(o)) "התשלום אומת" else "עדיין לא נמצא תשלום מאומת" }
+  /** Looks for the payment without a word, when an order that waits for one is opened. */
+  suspend fun lookForPayment(o: Row) { runCatching { if (isPaid(o)) loadOrders() } }
+  /** Asks one customer to pay by card. The server checks the amount, emails the customer, and files the receipt after the payment. */
+  fun charge(o: Row, price: Double, amount: Double, note: String, email: String, then: () -> Unit) = act(null, then, ::loadOrders) {
+    val r = api.function("customer-orders", json("action" to "charge", "order_id" to o.id, "price" to price, "amount" to amount, "note" to note.trim(), "email" to email.trim()))
+    message = if (r.optBoolean("sent")) "בקשת תשלום של ${money(amount)} נשלחה ללקוח" else mailed(r)
   }
+  fun uncharge(o: Row, then: () -> Unit) = act("בקשת התשלום בוטלה", then, ::loadOrders) { api.function("customer-orders", json("action" to "uncharge", "order_id" to o.id)) }
   fun receipt(o: Row, open: (String) -> Unit) = act(null) {
     val url = api.function("morning-checkout", json("action" to "admin_receipt", "order_id" to o.id)).optString("url")
     if (!url.startsWith("https://")) throw ApiError(404, "הקבלה עדיין לא זמינה")

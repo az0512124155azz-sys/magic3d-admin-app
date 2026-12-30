@@ -71,12 +71,20 @@ class H(BaseHTTPRequestHandler):
                 for o in DB["orders"]:
                     if o["id"] == body["order_id"]: o["ready_email_at"] = T(0)
             print("MAIL", body["action"], flush=True)
+            if body["action"] in ("charge", "uncharge"):
+                for o in DB["orders"]:
+                    if o["id"] == body["order_id"]: o.update(dict(charge_amount=body["amount"], charge_at=T(0), customer_email=body["email"], **({} if o.get("quote_status") == "accepted" else dict(quote_status="accepted", final_price=body["price"], total_price=body["price"]))) if body["action"] == "charge" else dict(charge_amount=None, charge_at=None))
+                if body["action"] == "uncharge": return self.out(dict(ok=True))
             if body["action"] == "quote":
                 for o in DB["orders"]:
                     if o["id"] == body["order_id"]: o.update(quote_status="sent", quote_price=body["price"], quote_note=body["note"], quote_sent_at=T(0), customer_email=body["email"])
             return self.out(dict(sent=True))
         if u.path.endswith("custom-receipt"): print("RECEIPT", raw.decode()[:900], flush=True); return self.out(dict(live=False) if body["action"] == "mode" else dict(test=True, number=7, url=None))
         if u.path.endswith("daily-model-suggestion"): return self.out(dict(suggestion=dict(name="Spiral Desk Organizer", kind_he="מארגן לשולחן", author="Dana Maker", image_url="http://10.0.2.2:8099/img/phone.jpg", recommended_price=39, estimated_cost=12.6, estimated_profit=26.4, estimated_print_hours=3.5, estimated_grams=90, license_name="CC BY", source_url="https://example.com", reason="המעצב מתיר להדפיס ולמכור, בתנאי שמציינים את שמו.")))
+        if u.path.endswith("morning-checkout") and body.get("action") == "admin_sync":
+            for o in DB["orders"]:
+                if o["id"] == body["order_id"] and os.path.exists("/tmp/paid"): o.update(charge_amount=None, charge_at=None, deposit_amount=40, receipt_files=[dict(n=1, at=T(0), what="deposit")]); return self.out(dict(status="paid"))
+            return self.out(dict(error="payment attempt not found"), 404)
         if u.path.startswith("/functions/"): return self.out(dict(publicKey=KEYS["publicKey"], ok=True))
         rows = DB.get(u.path.split("/")[-1], [])
         if self.command == "PATCH":
