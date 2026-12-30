@@ -64,6 +64,8 @@ class Store(app: Application) : AndroidViewModel(app) {
   var mailOn by mutableStateOf<Boolean?>(null)
   var products by mutableStateOf(listOf<Row>())
   var reviews by mutableStateOf(listOf<Row>())
+  /** Reviews copied from the shop's Google page; the website shows them. */
+  var googled by mutableStateOf(listOf<Row>())
   var notes by mutableStateOf(listOf<Row>())
   var colors by mutableStateOf(listOf<Row>())
   var materials by mutableStateOf(listOf<Row>())
@@ -179,7 +181,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     hours = api.all("product_private?select=product_id,print_hours&order=product_id").filter { it.n("print_hours") > 0 }.associate { it.s("product_id") to it.n("print_hours") }
     notesOf = api.all("order_private?select=order_id,note&order=order_id").associate { it.s("order_id") to it.s("note") }
   }
-  suspend fun loadReviews() { reviews = api.all("customer_reviews?select=*&order=created_at.desc,id.desc") }
+  suspend fun loadReviews() {
+    reviews = api.all("customer_reviews?select=*&order=created_at.desc,id.desc")
+    googled = api.all("google_reviews?select=*&order=written_on.desc,id.desc")
+  }
   suspend fun loadNotes() { notes = api.get("admin_notifications?select=*&order=created_at.desc&limit=50") }
   suspend fun loadColors() { colors = api.all("available_colors?select=*&order=sort_order.asc,id.asc") }
   suspend fun loadMaterials() { materials = api.all("materials?select=*&order=sort_order.asc,id.asc") }

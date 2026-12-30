@@ -173,12 +173,42 @@ fun HomeScreen(store: Store, enablePush: () -> Unit) {
 @Composable
 private fun Stars(n: Int, size: Int = 18) = Row { repeat(5) { Icon(if (it < n) Icons.Rounded.Star else Icons.Rounded.StarBorder, null, Modifier.size(size.dp), if (it < n) Sun else MaterialTheme.colorScheme.outline) } }
 
+/** Copies one review from the shop's Google page to the website, word for word. */
+@Composable
+private fun GoogleReviewSheet(store: Store, onDismiss: () -> Unit) = Sheet("ביקורת מגוגל", onDismiss) {
+  var name by remember { mutableStateOf("") }; var stars by remember { mutableStateOf(5) }; var text by remember { mutableStateOf("") }; var ago by remember { mutableStateOf("") }
+  val months = if (ago.isBlank()) 0 else ago.trim().toIntOrNull()?.takeIf { it in 0..240 }
+  Row(Modifier.fillMaxWidth(), Arrangement.Center) { (1..5).forEach { n -> IconButton({ stars = n }) { Icon(if (n <= stars) Icons.Rounded.Star else Icons.Rounded.StarBorder, "$n כוכבים", Modifier.size(32.dp), tint = Sun) } } }
+  Group(listOf({ Input("שם הכותב", name) { name = it.take(100) } }, { Input("מה נכתב", text, lines = 3) { text = it.take(4000) } }, { Input("לפני כמה חודשים", ago, true, hint = "0", error = months == null) { ago = it.take(3) } }))
+  Quiet("מעתיקים בדיוק כמו שנכתב בגוגל. הביקורת תופיע באתר בתוך כמה דקות.")
+  Main("הוספה לאתר", !store.busy && name.isNotBlank() && months != null, Icons.Rounded.Check) {
+    store.save("google_reviews", null, json("name" to name.trim(), "rating" to stars, "comment" to text.trim().ifBlank { null }, "written_on" to java.time.LocalDate.now().minusMonths(months!!.toLong()).toString()), "הביקורת נוספה לאתר", onDismiss) { store.loadReviews() }
+  }
+}
+
 @Composable
 fun ReviewsScreen(store: Store) {
   var remove by remember { mutableStateOf<Row?>(null) }; var photo by remember { mutableStateOf<String?>(null) }
   remove?.let { r -> Confirm("למחוק את התגובה של ${r.s("customer_name")}? אי אפשר לשחזר אותה.", "מחיקה", { remove = null }) { store.remove("customer_reviews", r.id, "התגובה נמחקה") { store.loadReviews(); store.loadNotes() } } }
   photo?.let { PhotoViewer(it) { photo = null } }
+  var adding by remember { mutableStateOf(false) }; var drop by remember { mutableStateOf<Row?>(null) }
+  if (adding) GoogleReviewSheet(store) { adding = false }
+  drop?.let { r -> Confirm("להסיר מהאתר את הביקורת של ${r.s("name")}? בגוגל היא תישאר.", "הסרה", { drop = null }) { store.remove("google_reviews", r.id, "הביקורת הוסרה מהאתר") { store.loadReviews() } } }
   Page {
+    item {
+      val rows: List<@Composable () -> Unit> = store.googled.map<Row, @Composable () -> Unit> { r -> {
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, top = 10.dp, bottom = 10.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+          Column(Modifier.weight(1f)) { Text(r.s("name"), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis); Stars(r.i("rating"), 14); if (r.s("comment").isNotBlank()) Quiet(r.s("comment")) }
+          IconButton({ drop = r }, enabled = !store.busy) { Icon(Icons.Rounded.DeleteOutline, "הסרת הביקורת של ${r.s("name")}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+      } }
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading("ביקורות מגוגל שמופיעות באתר")
+        if (rows.isNotEmpty()) Group(rows)
+        Second("הוספת ביקורת מגוגל", Modifier.fillMaxWidth(), Icons.Rounded.Add, !store.busy) { adding = true }
+      }
+    }
+    if (store.reviews.isNotEmpty()) item { Heading("תגובות שנכתבו באתר") }
     if (store.reviews.isEmpty() && !store.loading) item { Empty("עוד אין תגובות", Icons.Rounded.Star) }
     if (store.reviews.isNotEmpty()) item {
       val average = store.reviews.map { it.i("rating") }.average()

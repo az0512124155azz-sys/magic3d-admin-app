@@ -93,6 +93,7 @@ class H(BaseHTTPRequestHandler):
             return self.out([dict(id=r["id"]) for r in hit])
         if self.command == "GET": return self.out(rows if q.get("offset", ["0"])[0] == "0" else [])
         if u.path.endswith("/orders"): DB["orders"].insert(0, {**order(30, "", None, 0, 0), **body}); return self.out(None, 201)
+        if u.path.endswith("google_reviews"): DB.setdefault("google_reviews", []).insert(0, dict(body, id=U(66))); return self.out(None, 201)
         if u.path.endswith("_private"):
             k = "order_id" if "order_id" in body else "product_id"; rows[:] = [r for r in rows if r[k] != body[k]] + [body]; return self.out(None, 201)
         if u.path.endswith("admin_push_subscriptions"): json.dump(body, open("/tmp/subscription.json", "w"))
