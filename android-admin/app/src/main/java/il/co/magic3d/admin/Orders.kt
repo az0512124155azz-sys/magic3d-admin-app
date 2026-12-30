@@ -256,7 +256,7 @@ private fun DepositSheet(store: Store, o: Row, onDismiss: () -> Unit) = Sheet("�
 @Composable
 private fun ChargeSheet(store: Store, o: Row, email: String, onEmail: (String) -> Unit, onDismiss: () -> Unit) = Sheet("חיוב הלקוח", onDismiss) {
   val agreed = o.s("quote_status") == "accepted" && o.n("final_price") > 0
-  var ask by remember { mutableStateOf("") }; var
+  var ask by remember { mutableStateOf("") }
   var price by remember { mutableStateOf(listOf(o.n("final_price"), o.n("quote_price")).firstOrNull { it > 0 }?.let(::num).orEmpty()) }
   var part by remember { mutableStateOf<String?>(null) }; var note by remember { mutableStateOf("") }
   val total = if (agreed) o.n("final_price") else price.amount()?.let(::cents)?.takeIf { it > 0 }
