@@ -13,6 +13,7 @@ def ui():
     return []
 def at(n):
     a = list(map(int, re.findall(r"\d+", n.get("bounds")))); return (a[0] + a[2]) // 2, (a[1] + a[3]) // 2
+def clean(t): return (t or "").replace("\u2066","").replace("\u2067","").replace("\u2068","").replace("\u2069","")
 def texts(): return " | ".join(n.get("text") or n.get("content-desc") for n in ui() if n.get("text") or n.get("content-desc")).replace("\u2066","").replace("\u2067","").replace("\u2068","").replace("\u2069","")
 def tap(*want):
     for n in ui():
@@ -59,7 +60,7 @@ def down(n=1):
 def press(text, tries=6):
     "Scrolls until the button is on the screen, above the bottom edge, and taps its last match."
     for _ in range(tries):
-        hit = [n for n in ui() if (n.get("text") or n.get("content-desc")) == text and at(n)[1] < 2250]
+        hit = [n for n in ui() if clean(n.get("text") or n.get("content-desc")) == text and at(n)[1] < 2250]
         if hit: x, y = at(hit[-1]); sh(f"input tap {x} {y}"); time.sleep(1.5); return True
         down()
     return False
