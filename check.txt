@@ -1,0 +1,53 @@
+OK   the printer says which tape is inside
+camera gave a picture: True
+OK   one button prints, marks ready and emails the customer
+OK   the label went to the printer
+OK   the checklist stays closed without a scan
+OK   a scanned label opens the checklist
+OK   after the checklist the order is handed over
+OK   100 times 2.2 is 220
+OK   a test receipt is made
+OK   s-google is above the phone's buttons (2173 of 2274)
+OK   a Google review is added
+OK   s-charge is above the phone's buttons (2173 of 2274)
+OK   half of the price can be charged
+OK   a charge is confirmed first
+OK   the order waits for the payment
+OK   s-charge-waiting is above the phone's buttons (2177 of 2274)
+FAIL an unpaid charge stays
+OK   a charge can be cancelled
+OK   more than the price is refused
+OK   a payment is found when the order is opened
+OK   the receipt of the online payment is kept with the order
+OK   a deposit is marked
+OK   a PDF receipt is attached
+OK   a second receipt is attached
+OK   an order can be edited
+OK   a paid order keeps its price
+OK   a customer can be edited
+OK   stock is updated from the list
+OK   the new stock is shown
+OK   a label is printed on 12 mm
+OK   a label is printed on 24 mm
+OK   a label is printed on 9 mm
+OK   a label is printed on 62 mm
+OK   a label is printed on 6 mm
+OK   s-message is above the phone's buttons (2173 of 2274)
+OK   s-label is above the phone's buttons (2173 of 2274)
+OK   s-note is above the phone's buttons (2173 of 2274)
+OK   s-receipt is above the phone's buttons (2177 of 2274)
+OK   s-mail is above the phone's buttons (2173 of 2274)
+OK   s-deposit is above the phone's buttons (2177 of 2274)
+OK   s-deposit-keys is above the phone's buttons (1536 of 1633)
+OK   s-stock is above the phone's buttons (2173 of 2274)
+OK   s-customer is above the phone's buttons (2173 of 2274)
+OK   s-finance is above the phone's buttons (2173 of 2274)
+OK   s-color is above the phone's buttons (2177 of 2274)
+OK   s-material is above the phone's buttons (2173 of 2274)
+OK   p-settings is above the phone's buttons (2021 of 2274)
+OK   p-printer is above the phone's buttons (1198 of 2274)
+OK   p-pickup is above the phone's buttons (2141 of 2274)
+OK   p-neworder is above the phone's buttons (2141 of 2274)
+OK   p-product is above the phone's buttons (2145 of 2274)
+OK   p-receipt is above the phone's buttons (2141 of 2274)
+QUICK DONE
